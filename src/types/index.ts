@@ -1,0 +1,347 @@
+/**
+ * Core type definitions for the FyreDocs mobile app.
+ * Ported from the web frontend (src/types/index.ts); the only mobile-specific
+ * change is `File` → `PickedFile` (a document/image-picker result descriptor).
+ */
+
+// ============================================================================
+// MOBILE FILE DESCRIPTOR
+// ============================================================================
+
+/** A file chosen via expo-document-picker / expo-image-picker / camera. */
+export interface PickedFile {
+  /** Local file:// URI on the device. */
+  uri: string;
+  name: string;
+  size: number;
+  mimeType: string;
+}
+
+// ============================================================================
+// TOOL DEFINITIONS
+// ============================================================================
+
+export type ToolId =
+  // Organize PDF tools
+  | 'merge'
+  | 'split'
+  | 'reorder'
+  | 'remove-pages'
+  | 'extract-pages'
+  | 'scan-to-pdf'
+  // Optimize PDF tools
+  | 'compress'
+  | 'ocr'
+  | 'repair-pdf'
+  // Convert From PDF tools
+  | 'pdf-to-word'
+  | 'pdf-to-excel'
+  | 'pdf-to-image'
+  | 'pdf-to-ppt'
+  | 'pdf-to-html'
+  | 'pdf-to-text'
+  | 'pdf-to-pdfa'
+  // Convert To PDF tools
+  | 'word-to-pdf'
+  | 'excel-to-pdf'
+  | 'image-to-pdf'
+  | 'powerpoint-to-pdf'
+  | 'html-to-pdf'
+  // Convert to LibreOffice tools
+  | 'pdf-to-odt'
+  | 'pdf-to-ods'
+  | 'pdf-to-odp'
+  | 'word-to-odt'
+  | 'excel-to-ods'
+  | 'powerpoint-to-odp'
+  // Convert LibreOffice to PDF tools
+  | 'odt-to-pdf'
+  | 'ods-to-pdf'
+  | 'odp-to-pdf'
+  // Edit PDF tools
+  | 'add-page-numbers'
+  | 'edit-pdf'
+  | 'sign-pdf'
+  // Security tools
+  | 'unlock-pdf'
+  // Legacy tools
+  | 'rotate'
+  | 'watermark'
+  | 'password-protect';
+
+export type ToolCategory =
+  | 'merge'
+  | 'split'
+  | 'compress'
+  | 'convert'
+  | 'organize'
+  | 'security'
+  | 'ocr'
+  | 'watermark'
+  | 'edit';
+
+/** Navigation/discovery grouping — the user-facing taxonomy (one group per tool). */
+export type ToolNavGroup =
+  | 'organize'
+  | 'optimize'
+  | 'convert-to-pdf'
+  | 'convert-from-pdf'
+  | 'libreoffice'
+  | 'edit'
+  | 'security';
+
+/** Identifiers for composable option panels rendered inside the tool workbench. */
+export type OptionsPanelId =
+  | 'split'
+  | 'compress'
+  | 'ocr'
+  | 'rotate'
+  | 'watermark'
+  | 'page-selection'
+  | 'reorder'
+  | 'password'
+  | 'unlock'
+  | 'page-numbers'
+  | 'scan'
+  | 'convert-info';
+
+export interface ToolDefinition {
+  id: ToolId;
+  name: string;
+  description: string;
+  category: ToolCategory;
+  icon: string;
+  acceptedFileTypes: string[];
+  maxFiles: number;
+  minFiles: number;
+  maxFileSize: number; // in bytes
+  route: string;
+  navGroup: ToolNavGroup;
+  navLabel?: string;
+  keywords?: string[];
+  outputFormat?: string;
+  optionsPanel?: OptionsPanelId;
+  defaultOptions?: Record<string, unknown>;
+  supportsBatch?: boolean;
+  needsPageCount?: boolean;
+  bespoke?: 'sign-pdf' | 'edit-pdf';
+  actionLabel?: (count: number) => string;
+  popular?: boolean;
+}
+
+// ============================================================================
+// FILE & UPLOAD STATE MACHINE
+// ============================================================================
+
+export type UploadState = 'idle' | 'uploading' | 'paused' | 'completed' | 'failed';
+
+export interface UploadProgress {
+  loaded: number;
+  total: number;
+  percentage: number;
+}
+
+export interface PartInfo {
+  partNumber: number;
+  start: number;
+  end: number;
+  etag?: string;
+  url?: string;
+  urlIssuedAt?: number;
+}
+
+export interface FileUpload {
+  id: string;
+  file: PickedFile;
+  state: UploadState;
+  progress: UploadProgress;
+  parts: PartInfo[];
+  error?: string;
+  uploadedAt?: Date;
+  serverFileId?: string; // Upload session id returned by the backend
+}
+
+// ============================================================================
+// JOB STATE MACHINE
+// ============================================================================
+
+export type JobState = 'pending' | 'queued' | 'processing' | 'completed' | 'failed';
+
+export interface JobProgress {
+  currentStep: string;
+  totalSteps: number;
+  completedSteps: number;
+  percentage: number;
+  estimatedTimeRemaining?: number;
+}
+
+export interface JobResult {
+  downloadUrl: string;
+  fileName: string;
+  fileSize: number;
+  expiresAt: Date;
+}
+
+export interface Job {
+  id: string;
+  toolId: ToolId;
+  state: JobState;
+  progress: JobProgress;
+  createdAt: Date;
+  updatedAt: Date;
+  completedAt?: Date;
+  result?: JobResult;
+  error?: JobError;
+  fileIds: string[];
+  options: ToolOptions;
+}
+
+export interface JobError {
+  code: string;
+  message: string;
+  isRetryable: boolean;
+  details?: Record<string, unknown>;
+}
+
+// ============================================================================
+// TOOL-SPECIFIC OPTIONS
+// ============================================================================
+
+export interface MergeOptions {
+  order: string[];
+}
+
+export interface SplitOptions {
+  mode?: 'all' | 'range' | 'extract' | 'equal';
+  range?: string;
+  span?: number;
+}
+
+export interface CompressOptions {
+  quality: 'low' | 'medium' | 'high' | 'extreme';
+}
+
+export interface WatermarkOptions {
+  type: 'text' | 'image';
+  text?: string;
+  imageData?: string;
+  position: 'center' | 'diagonal' | 'tiled';
+  opacity: number;
+  fontSize?: number;
+  scale?: number;
+  color?: string;
+}
+
+export interface PasswordProtectOptions {
+  password: string;
+  confirmPassword: string;
+  permissions?: {
+    allowPrint: boolean;
+    allowCopy: boolean;
+    allowEdit: boolean;
+  };
+}
+
+export interface OcrOptions {
+  language: string;
+  dpi?: string;
+}
+
+export interface RotateOptions {
+  rotation: 90 | 180 | 270;
+  applyToPages?: string;
+}
+
+export interface ReorderOptions {
+  order: string;
+}
+
+export interface ConvertOptions {
+  format: 'docx' | 'xlsx' | 'png' | 'jpg' | 'pdf' | 'pptx' | 'html' | 'txt' | 'odt' | 'ods' | 'odp';
+  quality?: 'low' | 'medium' | 'high';
+}
+
+export interface RemovePagesOptions {
+  pages: string;
+}
+
+export interface ExtractPagesOptions {
+  pages: string;
+}
+
+export interface ScanToPdfOptions {
+  ocr?: boolean;
+  language?: string;
+}
+
+export interface UnlockPdfOptions {
+  password: string;
+}
+
+export interface AddPageNumbersOptions {
+  position: string;
+  startNumber: number;
+  fontSize: number;
+  format: string;
+}
+
+export interface SignPdfOptions {
+  page: number;
+  position: string;
+  signatureData: string;
+}
+
+export interface EditPdfOptions {
+  annotations: Array<{
+    type: 'text';
+    content: string;
+    page: number;
+    position: string;
+    fontSize: number;
+  }>;
+}
+
+export type ToolOptions =
+  | MergeOptions
+  | SplitOptions
+  | CompressOptions
+  | WatermarkOptions
+  | PasswordProtectOptions
+  | OcrOptions
+  | RotateOptions
+  | ReorderOptions
+  | ConvertOptions
+  | RemovePagesOptions
+  | ExtractPagesOptions
+  | ScanToPdfOptions
+  | UnlockPdfOptions
+  | AddPageNumbersOptions
+  | SignPdfOptions
+  | EditPdfOptions
+  | Record<string, never>;
+
+// ============================================================================
+// API RESPONSE TYPES
+// ============================================================================
+
+export interface ApiError {
+  error: {
+    code: string;
+    message: string;
+  };
+}
+
+export interface JobStatusResponse {
+  id: string;
+  status: 'pending' | 'processing' | 'completed' | 'failed';
+  toolType: string;
+  createdAt: string;
+  updatedAt: string;
+  metadata?: {
+    originalFilename?: string;
+    outputFilename?: string;
+    fileSize?: number;
+    progress?: number;
+    [key: string]: unknown;
+  };
+}

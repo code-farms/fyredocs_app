@@ -1,14 +1,21 @@
 {
   "expo": {
-    "name": "fyredocs_app",
+    "name": "FyreDocs",
     "slug": "fyredocs_app",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "fyredocsapp",
     "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "FyreDocs uses Face ID to unlock the app.",
+        "NSPhotoLibraryUsageDescription": "FyreDocs needs access to your photos to convert images to PDF.",
+        "NSCameraUsageDescription": "FyreDocs uses the camera to scan documents into PDF."
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -28,9 +35,24 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#6366f1",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
+        }
+      ],
+      "expo-sharing",
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "FyreDocs needs access to your photos to convert images to PDF.",
+          "cameraPermission": "FyreDocs uses the camera to scan documents into PDF."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "FyreDocs uses Face ID to unlock the app."
         }
       ]
     ],

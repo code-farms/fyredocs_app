@@ -1,56 +1,73 @@
-# Welcome to your Expo app 👋
+# FyreDocs Mobile
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+React Native (Expo, New Architecture) app for the FyreDocs PDF-tools platform.
+It talks to the same Go microservices backend as the web frontend, through the
+Caddy edge, and aims for feature parity: the full tool pipeline, a document
+workspace, team workspaces (orgs), notifications, and admin analytics.
 
-## Get started
+## Stack
 
-1. Install dependencies
+- **Expo SDK 57** + expo-router (file-based routing under `src/app`)
+- **NativeWind v4** (Tailwind for RN) for styling
+- **@tanstack/react-query** for server state
+- Native modules: `expo-document-picker`, `expo-image-picker` (camera + library),
+  `expo-file-system` (downloads), `expo-sharing`, `expo-local-authentication`
+  (app lock), `expo-secure-store`, `@react-native-async-storage/async-storage`
 
-   ```bash
-   npm install
-   ```
+## Auth model — cookie jar (no backend changes)
 
-2. Start the app
+Login sets httpOnly `access_token` / `refresh_token` cookies. React Native's
+native networking (NSURLSession / OkHttp) persists and resends them
+automatically, so there is no `Authorization` header — exactly like the web app.
+The API client refreshes once on a 401 and retries. A biometric **app lock**
+(opt-in, Profile → App lock) gates app entry in front of the persisted session.
 
-   ```bash
-   npx expo start
-   ```
+## Configure the backend URL
 
-In the output, you'll find options to open the app in a
+Copy `.env.example` to `.env` and set `EXPO_PUBLIC_API_BASE_URL`:
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+- iOS simulator: `http://localhost`
+- Android emulator: `http://10.0.2.2` (the default when unset)
+- Physical device: your machine's LAN IP, e.g. `http://192.168.1.20`
 
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+> **Dev cookies over http:** the backend sets cookies with
+> `AUTH_COOKIE_SECURE=true` by default, which browsers/OS drop over plain
+> `http://`. For local device testing run the backend with
+> `AUTH_COOKIE_SECURE=false`, or tunnel over https.
 
-## Get a fresh project
+## Run
 
-When you're ready, run:
+This app uses native modules, so it needs a **dev client** build (not Expo Go):
 
 ```bash
-npm run reset-project
+npm install
+npx expo run:ios      # or: npx expo run:android
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+Subsequent runs: `npm start` (Metro) once the dev client is installed.
 
-### Other setup steps
+## Project layout
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+```
+src/app/            expo-router routes: (auth), (tabs), tool/[toolId], orgs, admin, exports
+src/api/            HTTP client, auth client, upload client, domain API modules
+src/auth/           auth context (cookie session + proactive refresh) + biometric app lock
+src/config/         tool registry + nav groups (ported from web) + env
+src/hooks/          upload / job pipeline + react-query data hooks
+src/lib/            toolApi, jobMapper, download, file picker, formatting
+src/components/      UI kit + tool cards + options panels
+```
 
-## Learn more
+The tool registry (`src/config/tools.ts`) is the single source of truth: all ~40
+tools render through the one generic `tool/[toolId]` screen (pick → configure →
+upload → process → download), so adding a tool is a registry entry.
 
-To learn more about developing your project with Expo, look at the following resources:
+## Notes / mobile deltas vs. web
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- **Live job progress** uses 2s polling (RN has no `EventSource`/SSE).
+- **Uploads** use the same presigned multipart flow; the picked file URI is read
+  into a Blob and PUT per part via `XMLHttpRequest` (for progress + ETag).
+- **Downloads** hit `/api/.../download` (302 → presigned) via
+  `FileSystem.downloadAsync` and hand off to the OS share sheet.
+- Bespoke on-canvas tools (Sign PDF, Edit PDF) are stubbed with a "use web"
+  notice.
