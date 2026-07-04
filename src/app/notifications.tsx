@@ -1,14 +1,32 @@
 import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
-import { BellRing } from 'lucide-react-native';
+import { useRouter } from 'expo-router';
+import { BellRing, Lock } from 'lucide-react-native';
 
 import { Screen } from '@/components/ui/Screen';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Button } from '@/components/ui/Button';
 import { ApiNotification, useNotificationMutations, useNotifications } from '@/hooks/useNotifications';
+import { useAuth } from '@/auth/authContext';
 import { formatRelative } from '@/lib/format';
 
 export default function NotificationsScreen() {
-  const { data, isFetching, isLoading, refetch } = useNotifications();
+  const router = useRouter();
+  const { isAuthenticated } = useAuth();
+  const { data, isFetching, isLoading, refetch } = useNotifications(isAuthenticated);
   const { markRead, markAllRead } = useNotificationMutations();
+
+  if (!isAuthenticated) {
+    return (
+      <Screen edges={[]} className="justify-center">
+        <EmptyState
+          icon={Lock}
+          title="Sign in for notifications"
+          subtitle="Get notified when your jobs finish and when teammates share documents."
+          action={<Button title="Sign in" variant="gradient" onPress={() => router.push('/(auth)/sign-in')} />}
+        />
+      </Screen>
+    );
+  }
 
   const notifications = data?.notifications ?? [];
   const unread = data?.unreadCount ?? 0;

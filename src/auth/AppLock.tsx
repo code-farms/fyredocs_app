@@ -61,7 +61,7 @@ export const AppLockGate = ({ children }: { children: ReactNode }) => {
     return (
       <View className="flex-1 items-center justify-center bg-background px-8">
         <View className="h-16 w-16 items-center justify-center rounded-2xl bg-muted">
-          <Lock size={28} color="#6366f1" />
+          <Lock size={28} color="#C20FBD" />
         </View>
         <Text className="mt-6 text-xl font-semibold text-foreground">FyreDocs is locked</Text>
         <Text className="mt-2 text-center text-muted-foreground">

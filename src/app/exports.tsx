@@ -36,7 +36,7 @@ export default function ExportsScreen() {
   const renderItem = ({ item }: { item: ApiExport }) => (
     <View className="mb-2 flex-row items-center rounded-xl border border-border bg-card p-3">
       <View className="h-10 w-10 items-center justify-center rounded-lg bg-muted">
-        <FileDown size={18} color="#6366f1" />
+        <FileDown size={18} color="#C20FBD" />
       </View>
       <View className="ml-3 flex-1">
         <Text className="font-medium uppercase text-foreground">{item.format}</Text>
@@ -46,7 +46,7 @@ export default function ExportsScreen() {
       </View>
       {item.status === 'ready' ? (
         <Pressable onPress={() => download(item)} hitSlop={8} className="p-1" disabled={busyId === item.id}>
-          <Download size={20} color="#6366f1" />
+          <Download size={20} color="#C20FBD" />
         </Pressable>
       ) : null}
     </View>

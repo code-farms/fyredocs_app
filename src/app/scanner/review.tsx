@@ -179,7 +179,7 @@ export default function ReviewScreen() {
             <Pressable
               onPress={() => router.back()}
               className="mb-5 flex-row items-center justify-center rounded-xl border border-dashed border-border py-3 active:opacity-70">
-              <Plus size={16} color="#6366f1" />
+              <Plus size={16} color="#C20FBD" />
               <Text className="ml-1.5 font-medium text-primary">Scan more pages</Text>
             </Pressable>
 

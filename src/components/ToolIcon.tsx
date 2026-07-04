@@ -58,7 +58,7 @@ const ICONS: Record<string, LucideIcon> = {
   lock: Lock,
 };
 
-export const ToolIcon = ({ name, size = 22, color = '#6366f1' }: { name: string; size?: number; color?: string }) => {
+export const ToolIcon = ({ name, size = 22, color }: { name: string; size?: number; color?: string }) => {
   const Icon = ICONS[name] ?? FileText;
-  return <Icon size={size} color={color} />;
+  return <Icon size={size} color={color ?? '#a21caf'} />;
 };

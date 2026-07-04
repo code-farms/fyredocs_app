@@ -1,31 +1,40 @@
 import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { ArrowRight } from 'lucide-react-native';
 
 import { ToolDefinition } from '@/types';
 import { getNavGroupMeta } from '@/config/navigation';
 import { ToolIcon } from '@/components/ToolIcon';
+import { useColors, withAlpha } from '@/theme/colors';
 
-export const ToolCard = ({ tool }: { tool: ToolDefinition }) => {
+export const ToolCard = ({ tool, compact = false }: { tool: ToolDefinition; compact?: boolean }) => {
   const router = useRouter();
-  const accent = getNavGroupMeta(tool.navGroup).color;
+  const colors = useColors();
+  const accent = colors.category[getNavGroupMeta(tool.navGroup).categoryKey];
 
   return (
     <Pressable
-      // scan-to-pdf opens the camera scanner flow instead of the generic
-      // pick-a-file tool screen.
       onPress={() => router.push(tool.id === 'scan-to-pdf' ? '/scanner' : `/tool/${tool.id}`)}
       className="mb-3 flex-row items-center rounded-2xl border border-border bg-card p-4 active:opacity-70">
       <View
         className="h-11 w-11 items-center justify-center rounded-xl"
-        style={{ backgroundColor: `${accent}1A` }}>
+        style={{ backgroundColor: withAlpha(accent, 0.13) }}>
         <ToolIcon name={tool.icon} color={accent} />
       </View>
       <View className="ml-3 flex-1">
-        <Text className="text-base font-semibold text-foreground">{tool.navLabel ?? tool.name}</Text>
-        <Text numberOfLines={1} className="text-sm text-muted-foreground">
+        <View className="flex-row items-center gap-2">
+          <Text className="text-base font-semibold text-foreground">{tool.navLabel ?? tool.name}</Text>
+          {tool.popular ? (
+            <View className="rounded-full bg-accent px-2 py-0.5">
+              <Text className="text-[10px] font-semibold text-accent-foreground">Popular</Text>
+            </View>
+          ) : null}
+        </View>
+        <Text numberOfLines={compact ? 1 : 2} className="mt-0.5 text-sm text-muted-foreground">
           {tool.description}
         </Text>
       </View>
+      <ArrowRight size={18} color={colors.mutedForeground} />
     </Pressable>
   );
 };

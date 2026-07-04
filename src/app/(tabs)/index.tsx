@@ -1,93 +1,71 @@
-import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { ScanLine, Search } from 'lucide-react-native';
+import { Bell } from 'lucide-react-native';
 
-import { getAllTools, getPopularTools } from '@/config/tools';
+import { getPopularTools } from '@/config/tools';
 import { NAV_GROUPS, getToolsByNavGroup } from '@/config/navigation';
 import { ToolCard } from '@/components/ToolCard';
+import { Hero } from '@/components/home/Hero';
+import { TrustStrip } from '@/components/home/TrustStrip';
+import { useAuth } from '@/auth/authContext';
+import { useColors } from '@/theme/colors';
 
-export default function ToolsScreen() {
+export default function HomeScreen() {
   const router = useRouter();
-  const [query, setQuery] = useState('');
-
-  const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return null;
-    return getAllTools().filter((t) => {
-      const haystack = [t.name, t.navLabel, t.description, ...(t.keywords ?? [])].join(' ').toLowerCase();
-      return haystack.includes(q);
-    });
-  }, [query]);
+  const colors = useColors();
+  const { isAuthenticated } = useAuth();
 
   return (
-    <ScrollView className="flex-1 bg-background" contentContainerClassName="px-4 pb-10 pt-3">
-      <View className="mb-3 flex-row items-center gap-2">
-        <View className="flex-1 flex-row items-center rounded-xl border border-border bg-card px-3">
-          <Search size={18} color="#94a3b8" />
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search tools"
-            placeholderTextColor="#94a3b8"
-            className="ml-2 h-11 flex-1 text-base text-foreground"
-            autoCapitalize="none"
-          />
-        </View>
+    <SafeAreaView edges={['top']} className="flex-1 bg-background">
+      {/* Top bar: notifications bell (sign-in gated) */}
+      <View className="flex-row items-center justify-end px-5 pt-2">
         <Pressable
-          onPress={() => router.push('/scanner')}
-          className="h-11 w-11 items-center justify-center rounded-xl bg-primary active:opacity-80">
-          <ScanLine size={20} color="#fff" />
+          onPress={() => (isAuthenticated ? router.push('/notifications') : router.push('/(auth)/sign-in'))}
+          hitSlop={8}
+          className="h-9 w-9 items-center justify-center rounded-full bg-muted active:opacity-70">
+          <Bell size={18} color={colors.foreground} />
         </Pressable>
       </View>
 
-      <Pressable
-        onPress={() => router.push('/scanner')}
-        className="mb-4 flex-row items-center rounded-2xl bg-primary p-4 active:opacity-90">
-        <View className="h-11 w-11 items-center justify-center rounded-xl bg-white/20">
-          <ScanLine size={22} color="#fff" />
-        </View>
-        <View className="ml-3 flex-1">
-          <Text className="text-base font-semibold text-primary-foreground">Scan a document</Text>
-          <Text className="text-sm text-primary-foreground/80">
-            Camera scanner with auto edge detection
-          </Text>
-        </View>
-      </Pressable>
+      <ScrollView contentContainerClassName="pb-10">
+        <Hero />
 
-      {results ? (
-        <View>
-          <Text className="mb-2 text-sm font-medium text-muted-foreground">
-            {results.length} result{results.length === 1 ? '' : 's'}
-          </Text>
-          {results.map((tool) => (
-            <ToolCard key={tool.id} tool={tool} />
-          ))}
-        </View>
-      ) : (
-        <>
-          <Text className="mb-2 text-lg font-bold text-foreground">Popular</Text>
+        {/* Popular tools */}
+        <View className="px-5 pt-4">
+          <Text className="mb-2 text-lg font-bold text-foreground">Popular tools</Text>
           {getPopularTools().map((tool) => (
-            <ToolCard key={tool.id} tool={tool} />
+            <ToolCard key={tool.id} tool={tool} compact />
           ))}
+        </View>
 
-          {NAV_GROUPS.map((group) => {
-            const tools = getToolsByNavGroup(group.id);
-            if (tools.length === 0) return null;
-            return (
-              <View key={group.id} className="mt-4">
-                <View className="mb-2 flex-row items-center gap-2">
-                  <View className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: group.color }} />
+        {/* Category sections */}
+        {NAV_GROUPS.map((group) => {
+          const tools = getToolsByNavGroup(group.id).slice(0, 4);
+          if (tools.length === 0) return null;
+          return (
+            <View key={group.id} className="px-5 pt-4">
+              <View className="mb-2 flex-row items-center justify-between">
+                <View className="flex-row items-center gap-2">
+                  <View
+                    className="h-2.5 w-2.5 rounded-full"
+                    style={{ backgroundColor: colors.category[group.categoryKey] }}
+                  />
                   <Text className="text-lg font-bold text-foreground">{group.title}</Text>
                 </View>
-                {tools.map((tool) => (
-                  <ToolCard key={tool.id} tool={tool} />
-                ))}
+                <Pressable onPress={() => router.push('/(tabs)/tools')}>
+                  <Text className="text-sm font-medium text-primary">See all</Text>
+                </Pressable>
               </View>
-            );
-          })}
-        </>
-      )}
-    </ScrollView>
+              {tools.map((tool) => (
+                <ToolCard key={tool.id} tool={tool} compact />
+              ))}
+            </View>
+          );
+        })}
+
+        <TrustStrip />
+      </ScrollView>
+    </SafeAreaView>
   );
 }

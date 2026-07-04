@@ -25,7 +25,7 @@ export default function OrgsScreen() {
             {active ? <Check size={14} color="#fff" /> : null}
           </View>
         </Pressable>
-        <Building2 size={18} color="#6366f1" />
+        <Building2 size={18} color="#C20FBD" />
         <Pressable className="ml-3 flex-1" onPress={() => router.push(`/orgs/${item.id}`)}>
           <Text className="font-medium text-foreground">{item.name}</Text>
           <Text className="text-xs capitalize text-muted-foreground">{item.role}</Text>
@@ -44,7 +44,7 @@ export default function OrgsScreen() {
           <View className={`mr-3 h-6 w-6 items-center justify-center rounded-full border ${!activeOrgId ? 'border-primary bg-primary' : 'border-border'}`}>
             {!activeOrgId ? <Check size={14} color="#fff" /> : null}
           </View>
-          <User size={18} color="#6366f1" />
+          <User size={18} color="#C20FBD" />
           <Text className="ml-3 flex-1 font-medium text-foreground">Personal</Text>
         </Pressable>
       </View>

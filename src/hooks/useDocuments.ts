@@ -18,17 +18,18 @@ import {
   updateDocument,
 } from '@/api/documentsApi';
 
-export const useDocuments = (params: DocumentListParams) =>
+export const useDocuments = (params: DocumentListParams, enabled = true) =>
   useQuery({
     queryKey: ['documents', params],
     queryFn: () => listDocuments(params),
+    enabled,
   });
 
-export const useFolders = (orgId?: string) =>
-  useQuery({ queryKey: ['folders', orgId ?? null], queryFn: () => listFolders(orgId) });
+export const useFolders = (orgId?: string, enabled = true) =>
+  useQuery({ queryKey: ['folders', orgId ?? null], queryFn: () => listFolders(orgId), enabled });
 
-export const useTags = (orgId?: string) =>
-  useQuery({ queryKey: ['tags', orgId ?? null], queryFn: () => listTags(orgId) });
+export const useTags = (orgId?: string, enabled = true) =>
+  useQuery({ queryKey: ['tags', orgId ?? null], queryFn: () => listTags(orgId), enabled });
 
 export const useDocumentMutations = (orgId?: string) => {
   const qc = useQueryClient();

@@ -1,3 +1,147 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* FyreDocs design tokens — ported from the web app (src/index.css).
+   Values are bare HSL triplets consumed as hsl(var(--token)). NativeWind
+   swaps the dark set via the prefers-color-scheme media query, which its
+   setColorScheme() also drives. */
+@layer base {
+  :root {
+    /* Brand ramp — magenta (hue 301–306), static across schemes */
+    --brand-50: 302 100% 98%;
+    --brand-100: 301 92% 95%;
+    --brand-200: 301 88% 90%;
+    --brand-300: 301 82% 81%;
+    --brand-400: 301 76% 64%;
+    --brand-500: 302 82% 50%;
+    --brand-600: 302 86% 41%;
+    --brand-700: 303 84% 33%;
+    --brand-800: 304 78% 26%;
+    --brand-900: 305 72% 20%;
+    --brand-950: 306 78% 12%;
+
+    /* Semantic surfaces — light */
+    --background: 255 20% 98%;
+    --foreground: 256 18% 10%;
+    --card: 0 0% 100%;
+    --card-foreground: 256 18% 10%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 256 18% 10%;
+
+    --primary: 302 86% 41%;
+    --primary-foreground: 0 0% 100%;
+    --primary-hover: 303 84% 33%;
+
+    --secondary: 255 16% 94%;
+    --secondary-foreground: 254 11% 25%;
+    --muted: 255 16% 95%;
+    --muted-foreground: 252 7% 44%;
+    --accent: 301 92% 96%;
+    --accent-foreground: 303 84% 30%;
+
+    --border: 254 12% 90%;
+    --input: 254 12% 88%;
+    --ring: 302 86% 41%;
+
+    --radius: 0.75rem;
+
+    /* Status */
+    --success: 152 55% 34%;
+    --success-foreground: 0 0% 100%;
+    --success-subtle: 152 50% 95%;
+    --success-subtle-foreground: 152 60% 24%;
+
+    --warning: 36 90% 38%;
+    --warning-foreground: 0 0% 100%;
+    --warning-subtle: 40 95% 94%;
+    --warning-subtle-foreground: 33 85% 28%;
+
+    --destructive: 0 70% 46%;
+    --destructive-foreground: 0 0% 100%;
+    --destructive-subtle: 0 85% 96%;
+    --destructive-subtle-foreground: 0 72% 36%;
+
+    --info: 215 80% 44%;
+    --info-foreground: 0 0% 100%;
+    --info-subtle: 213 90% 95%;
+    --info-subtle-foreground: 216 80% 34%;
+
+    /* Tool-category accents */
+    --cat-organize: 22 80% 42%;
+    --cat-organize-subtle: 24 90% 95%;
+    --cat-optimize: 4 72% 50%;
+    --cat-optimize-subtle: 4 85% 96%;
+    --cat-convert-to: 40 85% 33%;
+    --cat-convert-to-subtle: 43 90% 94%;
+    --cat-convert-from: 262 70% 56%;
+    --cat-convert-from-subtle: 262 85% 96%;
+    --cat-libreoffice: 173 65% 31%;
+    --cat-libreoffice-subtle: 173 70% 94%;
+    --cat-edit: 222 75% 55%;
+    --cat-edit-subtle: 222 90% 96%;
+    --cat-security: 152 55% 34%;
+    --cat-security-subtle: 152 50% 94%;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --background: 258 22% 7%;
+      --foreground: 255 20% 96%;
+      --card: 257 20% 10%;
+      --card-foreground: 255 20% 96%;
+      --popover: 257 20% 10%;
+      --popover-foreground: 255 20% 96%;
+
+      --primary: 301 76% 64%;
+      --primary-foreground: 306 78% 10%;
+      --primary-hover: 301 82% 72%;
+
+      --secondary: 255 14% 16%;
+      --secondary-foreground: 254 12% 88%;
+      --muted: 255 14% 15%;
+      --muted-foreground: 252 9% 64%;
+      --accent: 303 40% 18%;
+      --accent-foreground: 301 82% 85%;
+
+      --border: 255 14% 17%;
+      --input: 255 14% 19%;
+      --ring: 301 76% 70%;
+
+      --success: 152 50% 52%;
+      --success-foreground: 152 60% 8%;
+      --success-subtle: 152 45% 13%;
+      --success-subtle-foreground: 152 50% 68%;
+
+      --warning: 40 92% 58%;
+      --warning-foreground: 36 90% 10%;
+      --warning-subtle: 38 70% 13%;
+      --warning-subtle-foreground: 42 90% 70%;
+
+      --destructive: 0 70% 62%;
+      --destructive-foreground: 0 70% 8%;
+      --destructive-subtle: 0 50% 14%;
+      --destructive-subtle-foreground: 0 80% 76%;
+
+      --info: 213 85% 66%;
+      --info-foreground: 215 80% 10%;
+      --info-subtle: 215 60% 14%;
+      --info-subtle-foreground: 212 90% 76%;
+
+      --cat-organize: 24 85% 62%;
+      --cat-organize-subtle: 24 60% 15%;
+      --cat-optimize: 4 80% 66%;
+      --cat-optimize-subtle: 4 50% 15%;
+      --cat-convert-to: 42 90% 58%;
+      --cat-convert-to-subtle: 42 60% 14%;
+      --cat-convert-from: 262 80% 70%;
+      --cat-convert-from-subtle: 262 50% 17%;
+      --cat-libreoffice: 173 60% 50%;
+      --cat-libreoffice-subtle: 173 55% 13%;
+      --cat-edit: 222 85% 68%;
+      --cat-edit-subtle: 222 55% 16%;
+      --cat-security: 152 50% 52%;
+      --cat-security-subtle: 152 45% 13%;
+    }
+  }
+}

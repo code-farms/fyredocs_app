@@ -12,7 +12,7 @@ import {
   updateMemberRole,
 } from '@/api/orgsApi';
 
-export const useOrgs = () => useQuery({ queryKey: ['orgs'], queryFn: listOrgs });
+export const useOrgs = (enabled = true) => useQuery({ queryKey: ['orgs'], queryFn: listOrgs, enabled });
 
 export const useMembers = (orgId: string) =>
   useQuery({ queryKey: ['members', orgId], queryFn: () => listMembers(orgId), enabled: !!orgId });

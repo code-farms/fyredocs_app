@@ -1,25 +1,29 @@
 import { Tabs } from 'expo-router';
-import { Bell, FolderOpen, LayoutGrid, User } from 'lucide-react-native';
+import { FolderOpen, Home, LayoutGrid, User } from 'lucide-react-native';
+
+import { useColors } from '@/theme/colors';
 
 export default function TabsLayout() {
+  const colors = useColors();
   return (
     <Tabs
       screenOptions={{
-        headerShown: true,
-        tabBarActiveTintColor: '#6366f1',
-        tabBarInactiveTintColor: '#94a3b8',
+        headerShown: false,
+        tabBarActiveTintColor: colors.primary,
+        tabBarInactiveTintColor: colors.mutedForeground,
+        tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border },
       }}>
       <Tabs.Screen
         name="index"
+        options={{ title: 'Home', tabBarIcon: ({ color, size }) => <Home color={color} size={size} /> }}
+      />
+      <Tabs.Screen
+        name="tools"
         options={{ title: 'Tools', tabBarIcon: ({ color, size }) => <LayoutGrid color={color} size={size} /> }}
       />
       <Tabs.Screen
         name="files"
         options={{ title: 'Files', tabBarIcon: ({ color, size }) => <FolderOpen color={color} size={size} /> }}
-      />
-      <Tabs.Screen
-        name="notifications"
-        options={{ title: 'Alerts', tabBarIcon: ({ color, size }) => <Bell color={color} size={size} /> }}
       />
       <Tabs.Screen
         name="profile"

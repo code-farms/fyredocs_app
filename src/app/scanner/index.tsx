@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -172,7 +172,7 @@ export default function ScannerScreen() {
   if (!permission.granted) {
     return (
       <View className="flex-1 items-center justify-center bg-background px-8">
-        <ScanLine size={40} color="#6366f1" />
+        <ScanLine size={40} color="#C20FBD" />
         <Text className="mt-4 text-center text-lg font-semibold text-foreground">
           Camera access needed
         </Text>
@@ -193,16 +193,19 @@ export default function ScannerScreen() {
   return (
     <View className="flex-1 bg-black">
       {mode === 'pro' ? (
-        <CameraView
-          ref={cameraRef}
-          style={{ flex: 1 }}
-          facing="back"
-          flash={flash === 'torch' ? 'off' : flash}
-          enableTorch={flash === 'torch'}
-          autofocus="on">
+        <>
+          {/* CameraView takes no children — overlays are absolute siblings. */}
+          <CameraView
+            ref={cameraRef}
+            style={StyleSheet.absoluteFill}
+            facing="back"
+            flash={flash === 'torch' ? 'off' : flash}
+            enableTorch={flash === 'torch'}
+            autofocus="on"
+          />
           {grid ? <GridOverlay /> : null}
           <SizeGuide size={sizeGuide} viewWidth={winW} viewHeight={winH} />
-        </CameraView>
+        </>
       ) : (
         <View className="flex-1 items-center justify-center">
           <Text className="text-white/70">Opening document scanner…</Text>

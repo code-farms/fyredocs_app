@@ -8,8 +8,8 @@ import {
 } from '@/api/notificationsApi';
 
 /** Polls the feed every 15s (RN has no EventSource for the /stream endpoint). */
-export const useNotifications = () =>
-  useQuery({ queryKey: ['notifications'], queryFn: listNotifications, refetchInterval: 15000 });
+export const useNotifications = (enabled = true) =>
+  useQuery({ queryKey: ['notifications'], queryFn: listNotifications, refetchInterval: 15000, enabled });
 
 export const useNotificationMutations = () => {
   const qc = useQueryClient();

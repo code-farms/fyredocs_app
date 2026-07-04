@@ -61,7 +61,7 @@ export default function CropScreen() {
                 onPress={() => setRotation((r) => (((r + 90) % 360) as 0 | 90 | 180 | 270))}
                 hitSlop={8}
                 className="items-center active:opacity-60">
-                <RotateCw size={20} color="#6366f1" />
+                <RotateCw size={20} color="#C20FBD" />
                 <Text className="text-[10px] text-muted-foreground">{rotation}°</Text>
               </Pressable>
               <Pressable
@@ -69,14 +69,14 @@ export default function CropScreen() {
                 disabled={!page.detected}
                 hitSlop={8}
                 className="items-center active:opacity-60">
-                <ScanSearch size={20} color={page.detected ? '#6366f1' : '#94a3b8'} />
+                <ScanSearch size={20} color={page.detected ? '#C20FBD' : '#94a3b8'} />
                 <Text className="text-[10px] text-muted-foreground">Detected</Text>
               </Pressable>
               <Pressable
                 onPress={() => setQuad(fullImageQuad())}
                 hitSlop={8}
                 className="items-center active:opacity-60">
-                <Undo2 size={20} color="#6366f1" />
+                <Undo2 size={20} color="#C20FBD" />
                 <Text className="text-[10px] text-muted-foreground">Full</Text>
               </Pressable>
             </View>

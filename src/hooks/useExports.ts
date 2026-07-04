@@ -2,8 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { ApiExport, CreateExportInput, createExport, listExports } from '@/api/exportsApi';
 
-export const useExports = () =>
-  useQuery({ queryKey: ['exports'], queryFn: listExports, refetchInterval: 5000 });
+export const useExports = (enabled = true) =>
+  useQuery({ queryKey: ['exports'], queryFn: listExports, refetchInterval: 5000, enabled });
 
 export const useCreateExport = () => {
   const qc = useQueryClient();

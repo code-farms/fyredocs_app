@@ -119,7 +119,7 @@ export const CornerEditor = ({ imageUri, imageWidth, imageHeight, quad, onChange
 
       {display.w > 0 ? (
         <Svg className="absolute inset-0" width={container.w} height={container.h}>
-          <Polygon points={polygonPoints} fill="rgba(99,102,241,0.14)" stroke="#6366f1" strokeWidth={2} />
+          <Polygon points={polygonPoints} fill="rgba(194,15,189,0.14)" stroke="#C20FBD" strokeWidth={2} />
           {/* Edge midpoint ticks for orientation */}
           {screenPts.map((p, i) => {
             const q = screenPts[(i + 1) % 4];
@@ -130,7 +130,7 @@ export const CornerEditor = ({ imageUri, imageWidth, imageHeight, quad, onChange
                 y1={(p.y + q.y) / 2}
                 x2={(p.x + q.x) / 2 + 6}
                 y2={(p.y + q.y) / 2}
-                stroke="#6366f1"
+                stroke="#C20FBD"
                 strokeWidth={3}
                 strokeLinecap="round"
               />
@@ -143,7 +143,7 @@ export const CornerEditor = ({ imageUri, imageWidth, imageHeight, quad, onChange
               cy={p.y}
               r={active === p.key ? HANDLE_R - 3 : HANDLE_R - 5}
               fill="#fff"
-              stroke="#6366f1"
+              stroke="#C20FBD"
               strokeWidth={3}
             />
           ))}

@@ -11,7 +11,7 @@ const Stat = ({ label, value }: { label: string; value: number | string }) => (
   </View>
 );
 
-const BarRow = ({ label, value, max, color = '#6366f1' }: { label: string; value: number; max: number; color?: string }) => (
+const BarRow = ({ label, value, max, color = '#C20FBD' }: { label: string; value: number; max: number; color?: string }) => (
   <View className="mb-2.5">
     <View className="mb-1 flex-row justify-between">
       <Text numberOfLines={1} className="flex-1 text-sm text-foreground">
@@ -32,7 +32,7 @@ export default function AdminScreen() {
   if (loading) {
     return (
       <View className="flex-1 items-center justify-center bg-background">
-        <ActivityIndicator size="large" color="#6366f1" />
+        <ActivityIndicator size="large" color="#C20FBD" />
       </View>
     );
   }

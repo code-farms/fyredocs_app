@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { CheckCircle2, Download, FileText, Plus, X } from 'lucide-react-native';
+import { CheckCircle2, Download, FileText, Plus, UploadCloud, X } from 'lucide-react-native';
 
-import { getToolById } from '@/config/tools';
+import { getPopularTools, getToolById } from '@/config/tools';
 import { getNavGroupMeta } from '@/config/navigation';
 import { PickedFile, ToolId, ToolOptions } from '@/types';
 import { ToolIcon } from '@/components/ToolIcon';
+import { ToolStepper } from '@/components/tools/ToolStepper';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import { ProgressBar } from '@/components/ProgressBar';
 import { ToolOptionsPanel } from '@/components/options/ToolOptionsPanel';
 import { captureImage, isImageTool, pickDocuments, pickImages } from '@/lib/filePicker';
@@ -15,12 +17,16 @@ import { useFileUpload } from '@/hooks/useFileUpload';
 import { useJob } from '@/hooks/useJob';
 import { downloadAndShare } from '@/lib/download';
 import { formatBytes } from '@/lib/format';
+import { useColors, withAlpha } from '@/theme/colors';
 
 type Phase = 'select' | 'configure' | 'uploading' | 'processing' | 'complete';
+
+const STEPS = ['Files', 'Process', 'Done'];
 
 export default function ToolScreen() {
   const { toolId } = useLocalSearchParams<{ toolId: string }>();
   const router = useRouter();
+  const colors = useColors();
   const tool = getToolById(toolId as ToolId);
 
   const [files, setFiles] = useState<PickedFile[]>([]);
@@ -37,7 +43,10 @@ export default function ToolScreen() {
     },
   });
 
-  const accent = useMemo(() => (tool ? getNavGroupMeta(tool.navGroup).color : '#6366f1'), [tool]);
+  const accent = useMemo(
+    () => (tool ? colors.category[getNavGroupMeta(tool.navGroup).categoryKey] : colors.primary),
+    [tool, colors]
+  );
 
   if (!tool) {
     return (
@@ -46,6 +55,8 @@ export default function ToolScreen() {
       </View>
     );
   }
+
+  const stepIndex = phase === 'complete' ? 2 : phase === 'uploading' || phase === 'processing' ? 1 : 0;
 
   const addFiles = async () => {
     try {
@@ -99,6 +110,7 @@ export default function ToolScreen() {
   };
 
   const actionLabel = tool.actionLabel?.(files.length) ?? `Run ${tool.name}`;
+  const nextTools = getPopularTools().filter((t) => t.id !== tool.id).slice(0, 3);
 
   return (
     <>
@@ -106,8 +118,10 @@ export default function ToolScreen() {
       <ScrollView className="flex-1 bg-background" contentContainerClassName="px-4 pb-12 pt-4">
         {/* Header */}
         <View className="mb-5 flex-row items-center">
-          <View className="h-12 w-12 items-center justify-center rounded-xl" style={{ backgroundColor: `${accent}1A` }}>
-            <ToolIcon name={tool.icon} color={accent} />
+          <View
+            className="h-12 w-12 items-center justify-center rounded-2xl"
+            style={{ backgroundColor: withAlpha(accent, 0.13) }}>
+            <ToolIcon name={tool.icon} color={accent} size={24} />
           </View>
           <View className="ml-3 flex-1">
             <Text className="text-xl font-bold text-foreground">{tool.name}</Text>
@@ -115,7 +129,9 @@ export default function ToolScreen() {
           </View>
         </View>
 
-        {/* File selection */}
+        <ToolStepper steps={STEPS} activeIndex={stepIndex} />
+
+        {/* File selection + configure */}
         {(phase === 'select' || phase === 'configure') && (
           <View>
             {files.map((f) => (
@@ -128,7 +144,7 @@ export default function ToolScreen() {
                   <Text className="text-xs text-muted-foreground">{formatBytes(f.size)}</Text>
                 </View>
                 <Pressable onPress={() => removeFile(f.uri)} hitSlop={8} className="p-1">
-                  <X size={18} color="#94a3b8" />
+                  <X size={18} color={colors.mutedForeground} />
                 </Pressable>
               </View>
             ))}
@@ -136,10 +152,20 @@ export default function ToolScreen() {
             {files.length < tool.maxFiles && (
               <Pressable
                 onPress={addFiles}
-                className="mb-2 flex-row items-center justify-center rounded-xl border border-dashed border-border bg-card py-4 active:opacity-70">
-                <Plus size={18} color={accent} />
-                <Text className="ml-2 font-medium text-foreground">
+                className="mb-2 items-center justify-center rounded-2xl border-2 border-dashed border-border bg-muted/40 py-8 active:opacity-70">
+                <View
+                  className="mb-2 h-12 w-12 items-center justify-center rounded-2xl"
+                  style={{ backgroundColor: withAlpha(accent, 0.13) }}>
+                  <UploadCloud size={22} color={accent} />
+                </View>
+                <Text className="text-base font-semibold text-foreground">
                   {isImageTool(tool) ? 'Choose photos' : 'Choose files'}
+                </Text>
+                <Text className="mt-0.5 text-xs text-muted-foreground">
+                  {tool.minFiles === tool.maxFiles
+                    ? `${tool.minFiles} file${tool.minFiles > 1 ? 's' : ''}`
+                    : `${tool.minFiles}–${tool.maxFiles} files`}{' '}
+                  · up to {formatBytes(tool.maxFileSize)} each
                 </Text>
               </Pressable>
             )}
@@ -149,19 +175,16 @@ export default function ToolScreen() {
               </Pressable>
             )}
 
-            <Text className="mt-1 text-xs text-muted-foreground">
-              {tool.minFiles === tool.maxFiles
-                ? `${tool.minFiles} file${tool.minFiles > 1 ? 's' : ''}`
-                : `${tool.minFiles}–${tool.maxFiles} files`}{' '}
-              · up to {formatBytes(tool.maxFileSize)} each
-            </Text>
-
             {tool.optionsPanel || tool.bespoke ? (
-              <ToolOptionsPanel tool={tool} value={options as Record<string, unknown>} onChange={(v) => setOptions(v as ToolOptions)} />
+              <ToolOptionsPanel
+                tool={tool}
+                value={options as Record<string, unknown>}
+                onChange={(v) => setOptions(v as ToolOptions)}
+              />
             ) : null}
 
             <View className="mt-6">
-              <Button title={actionLabel} onPress={runJob} disabled={!canProceed} />
+              <Button title={actionLabel} variant="gradient" onPress={runJob} disabled={!canProceed} />
               {tool.bespoke ? (
                 <Text className="mt-2 text-center text-xs text-muted-foreground">Not available on mobile yet.</Text>
               ) : null}
@@ -171,47 +194,76 @@ export default function ToolScreen() {
 
         {/* Uploading */}
         {phase === 'uploading' && (
-          <View className="mt-6">
+          <Card className="mt-2">
             <Text className="mb-2 font-semibold text-foreground">Uploading…</Text>
             <ProgressBar value={upload.progress} color={accent} />
             <Text className="mt-2 text-sm text-muted-foreground">{upload.progress}%</Text>
-          </View>
+          </Card>
         )}
 
         {/* Processing */}
         {phase === 'processing' && (
-          <View className="mt-6">
-            <Text className="mb-2 font-semibold text-foreground">{job.job?.progress.currentStep ?? 'Processing'}…</Text>
+          <Card className="mt-2">
+            <Text className="mb-2 font-semibold text-foreground">
+              {job.job?.progress.currentStep ?? 'Processing'}…
+            </Text>
             <ProgressBar value={job.job?.progress.percentage ?? 0} color={accent} />
             <Text className="mt-2 text-sm text-muted-foreground">{job.job?.progress.percentage ?? 0}%</Text>
-            <View className="mt-6">
-              <Button title="Cancel" variant="outline" onPress={() => { job.cancelJob(); setPhase('select'); }} />
+            <View className="mt-5">
+              <Button
+                title="Cancel"
+                variant="outline"
+                onPress={() => {
+                  job.cancelJob();
+                  setPhase('select');
+                }}
+              />
             </View>
-          </View>
+          </Card>
         )}
 
         {/* Complete */}
         {phase === 'complete' && job.job?.result && (
-          <View className="mt-4 items-center">
-            <CheckCircle2 size={56} color="#16a34a" />
-            <Text className="mt-3 text-lg font-bold text-foreground">Done!</Text>
-            <Text className="mt-1 text-center text-muted-foreground">
-              {job.job.result.fileName}
-              {job.job.result.fileSize ? ` · ${formatBytes(job.job.result.fileSize)}` : ''}
-            </Text>
-            <View className="mt-6 w-full gap-3">
-              <Button
-                title={downloading ? 'Preparing…' : 'Download / Share'}
-                loading={downloading}
-                onPress={onDownload}
-              />
-              <Button title="Do another" variant="outline" onPress={restart} />
-              <Button title="Back to tools" variant="ghost" onPress={() => router.replace('/(tabs)')} />
-            </View>
-            <View className="mt-2 flex-row items-center">
-              <Download size={14} color="#94a3b8" />
-              <Text className="ml-1 text-xs text-muted-foreground">Saved via your device share sheet</Text>
-            </View>
+          <View className="mt-2">
+            <Card>
+              <View className="items-center">
+                <View
+                  className="h-14 w-14 items-center justify-center rounded-full"
+                  style={{ backgroundColor: colors.successSubtle }}>
+                  <CheckCircle2 size={30} color={colors.success} />
+                </View>
+                <Text className="mt-3 text-lg font-bold text-foreground">All done!</Text>
+                <Text className="mt-1 text-center text-muted-foreground">
+                  {job.job.result.fileName}
+                  {job.job.result.fileSize ? ` · ${formatBytes(job.job.result.fileSize)}` : ''}
+                </Text>
+              </View>
+              <View className="mt-5 gap-3">
+                <Button
+                  title={downloading ? 'Preparing…' : 'Download / Share'}
+                  variant="gradient"
+                  loading={downloading}
+                  icon={<Download size={18} color="#fff" />}
+                  onPress={onDownload}
+                />
+                <Button title="Do another" variant="outline" onPress={restart} />
+              </View>
+            </Card>
+
+            {nextTools.length > 0 && (
+              <View className="mt-6">
+                <Text className="mb-2 text-base font-bold text-foreground">Try next</Text>
+                {nextTools.map((t) => (
+                  <Pressable
+                    key={t.id}
+                    onPress={() => router.replace(`/tool/${t.id}`)}
+                    className="mb-2 flex-row items-center rounded-xl border border-border bg-card p-3 active:opacity-70">
+                    <ToolIcon name={t.icon} color={colors.category[getNavGroupMeta(t.navGroup).categoryKey]} size={18} />
+                    <Text className="ml-3 flex-1 font-medium text-foreground">{t.navLabel ?? t.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
           </View>
         )}
       </ScrollView>

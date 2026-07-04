@@ -102,8 +102,21 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     clearRefreshTimer();
   }, [clearRefreshTimer]);
 
-  // Force sign-out when a 401/403 bubbles up anywhere in the app.
-  useEffect(() => onUnauthorized(() => clearAuth()), [clearAuth]);
+  // Track auth state in a ref so the unauthorized handler can read it without
+  // re-subscribing.
+  const isAuthedRef = useRef(false);
+  isAuthedRef.current = isAuthenticated;
+
+  // Force sign-out when a 401/403 bubbles up — but only if we actually had a
+  // session. Guests browse tools freely; an unauthorized response on an
+  // account-only call must not eject a guest (they were never signed in).
+  useEffect(
+    () =>
+      onUnauthorized(() => {
+        if (isAuthedRef.current) clearAuth();
+      }),
+    [clearAuth]
+  );
 
   const syncUser = useCallback(async () => {
     setIsLoading(true);
