@@ -11,7 +11,9 @@ export const ToolCard = ({ tool }: { tool: ToolDefinition }) => {
 
   return (
     <Pressable
-      onPress={() => router.push(`/tool/${tool.id}`)}
+      // scan-to-pdf opens the camera scanner flow instead of the generic
+      // pick-a-file tool screen.
+      onPress={() => router.push(tool.id === 'scan-to-pdf' ? '/scanner' : `/tool/${tool.id}`)}
       className="mb-3 flex-row items-center rounded-2xl border border-border bg-card p-4 active:opacity-70">
       <View
         className="h-11 w-11 items-center justify-center rounded-xl"

@@ -1,0 +1,89 @@
+import { useMemo, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { RotateCw, ScanSearch, Undo2 } from 'lucide-react-native';
+
+import { useScanSession } from '@/context/ScanSessionContext';
+import { CornerEditor } from '@/components/scanner/CornerEditor';
+import { Button } from '@/components/ui/Button';
+import { DOC_SIZE_LABELS, Quad, classifyDocSize, fullImageQuad } from '@/lib/scanner/quad';
+
+export default function CropScreen() {
+  const { pageId } = useLocalSearchParams<{ pageId: string }>();
+  const router = useRouter();
+  const { pages, updatePage } = useScanSession();
+
+  const page = pages.find((p) => p.id === pageId);
+  const [quad, setQuad] = useState<Quad>(() => page?.corners ?? page?.detected ?? fullImageQuad());
+  const [rotation, setRotation] = useState<0 | 90 | 180 | 270>(page?.rotation ?? 0);
+
+  const sizeLabel = useMemo(() => {
+    if (!page) return DOC_SIZE_LABELS.auto;
+    return DOC_SIZE_LABELS[classifyDocSize(quad, page.width, page.height)];
+  }, [quad, page]);
+
+  if (!page) {
+    return (
+      <View className="flex-1 items-center justify-center bg-background">
+        <Text className="text-foreground">Page not found.</Text>
+      </View>
+    );
+  }
+
+  const save = () => {
+    updatePage(page.id, {
+      corners: quad,
+      rotation,
+      detectedSize: classifyDocSize(quad, page.width, page.height),
+    });
+    router.back();
+  };
+
+  return (
+    <>
+      <Stack.Screen options={{ title: 'Adjust crop' }} />
+      <View className="flex-1 bg-black">
+        <CornerEditor
+          imageUri={page.uri}
+          imageWidth={page.width}
+          imageHeight={page.height}
+          quad={quad}
+          onChange={setQuad}
+        />
+
+        <View className="border-t border-border bg-background px-4 pb-8 pt-3">
+          <View className="mb-3 flex-row items-center justify-between">
+            <View className="rounded-full bg-muted px-3 py-1">
+              <Text className="text-xs font-medium text-foreground">Detected: {sizeLabel}</Text>
+            </View>
+            <View className="flex-row gap-4">
+              <Pressable
+                onPress={() => setRotation((r) => (((r + 90) % 360) as 0 | 90 | 180 | 270))}
+                hitSlop={8}
+                className="items-center active:opacity-60">
+                <RotateCw size={20} color="#6366f1" />
+                <Text className="text-[10px] text-muted-foreground">{rotation}°</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => page.detected && setQuad(page.detected)}
+                disabled={!page.detected}
+                hitSlop={8}
+                className="items-center active:opacity-60">
+                <ScanSearch size={20} color={page.detected ? '#6366f1' : '#94a3b8'} />
+                <Text className="text-[10px] text-muted-foreground">Detected</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setQuad(fullImageQuad())}
+                hitSlop={8}
+                className="items-center active:opacity-60">
+                <Undo2 size={20} color="#6366f1" />
+                <Text className="text-[10px] text-muted-foreground">Full</Text>
+              </Pressable>
+            </View>
+          </View>
+          <Button title="Apply crop" onPress={save} />
+        </View>
+      </View>
+    </>
+  );
+}

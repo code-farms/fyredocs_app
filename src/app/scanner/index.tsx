@@ -1,0 +1,324 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { useRouter } from 'expo-router';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Check, Grid3x3, Repeat, Ruler, ScanLine, Wand2, X } from 'lucide-react-native';
+
+import { useScanSession } from '@/context/ScanSessionContext';
+import { SCAN_STATUS_SUCCESS, nativeScannerAvailable, scanDocumentNative } from '@/lib/scanner/native';
+import { DocSize } from '@/lib/scanner/quad';
+import { GridOverlay } from '@/components/scanner/GridOverlay';
+import { SizeGuide } from '@/components/scanner/SizeGuide';
+import { SteadyMeter, useSteadiness } from '@/components/scanner/SteadyMeter';
+import { FlashControl, FlashSetting } from '@/components/scanner/FlashControl';
+import { PageTray } from '@/components/scanner/PageTray';
+import { Button } from '@/components/ui/Button';
+
+const MODE_KEY = 'fyredocs.scanner.mode';
+const SIZE_GUIDES: DocSize[] = ['auto', 'a4', 'letter', 'id'];
+const BURST_COUNT = 3;
+
+type Mode = 'auto' | 'pro';
+
+/** HUD icon button used across the capture screen. */
+const HudButton = ({
+  icon,
+  label,
+  active,
+  onPress,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  active?: boolean;
+  onPress: () => void;
+}) => (
+  <Pressable
+    onPress={onPress}
+    hitSlop={8}
+    className={`items-center rounded-full px-3 py-2 active:opacity-70 ${active ? 'bg-primary/80' : 'bg-black/40'}`}>
+    {icon}
+    <Text className="mt-0.5 text-[10px] font-medium text-white/90">{label}</Text>
+  </Pressable>
+);
+
+export default function ScannerScreen() {
+  const router = useRouter();
+  const { width: winW, height: winH } = useWindowDimensions();
+  const session = useScanSession();
+  const [permission, requestPermission] = useCameraPermissions();
+
+  const cameraRef = useRef<CameraView | null>(null);
+  const [mode, setMode] = useState<Mode>('pro');
+  const [flash, setFlash] = useState<FlashSetting>('off');
+  const [grid, setGrid] = useState(false);
+  const [sizeGuide, setSizeGuide] = useState<DocSize>('auto');
+  const [continuous, setContinuous] = useState(true);
+  const [autoCapture, setAutoCapture] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const capturingRef = useRef(false);
+
+  const { steadiness, isSteady } = useSteadiness(mode === 'pro' && !busy);
+  const steadySinceRef = useRef<number | null>(null);
+  const autoShotCooldownRef = useRef(0);
+
+  // Restore preferred mode — but only honor "auto" when the native scanner
+  // is actually available in this runtime (it isn't in Expo Go).
+  useEffect(() => {
+    AsyncStorage.getItem(MODE_KEY).then((stored) => {
+      if (stored === 'auto' && nativeScannerAvailable) setMode('auto');
+      else if (stored === 'pro') setMode('pro');
+    });
+  }, []);
+  const switchMode = (next: Mode) => {
+    if (next === 'auto' && !nativeScannerAvailable) {
+      Alert.alert(
+        'Auto mode needs a dev build',
+        'Live edge detection uses a native module that isn’t in Expo Go. Use Pro mode here, or install a development build for the full auto scanner.'
+      );
+      return;
+    }
+    setMode(next);
+    AsyncStorage.setItem(MODE_KEY, next).catch(() => {});
+  };
+
+  useEffect(() => {
+    if (permission && !permission.granted && permission.canAskAgain) {
+      void requestPermission();
+    }
+  }, [permission, requestPermission]);
+
+  const captureOne = useCallback(async () => {
+    const camera = cameraRef.current;
+    if (!camera || capturingRef.current) return;
+    capturingRef.current = true;
+    setBusy(true);
+    try {
+      const photo = await camera.takePictureAsync({ quality: 0.92 });
+      if (photo?.uri) {
+        await session.addCapture(photo.uri);
+      }
+    } catch {
+      Alert.alert('Capture failed', 'Please try again.');
+    } finally {
+      capturingRef.current = false;
+      setBusy(false);
+    }
+  }, [session]);
+
+  const captureBurst = useCallback(async () => {
+    for (let i = 0; i < BURST_COUNT; i += 1) {
+      // Sequential — the camera can't overlap captures.
+      // eslint-disable-next-line no-await-in-loop
+      await captureOne();
+    }
+  }, [captureOne]);
+
+  // Auto-capture assist: fire when held steady for ~1.2s (with a cooldown so
+  // it doesn't machine-gun the same framing).
+  useEffect(() => {
+    if (!autoCapture || mode !== 'pro' || busy) {
+      steadySinceRef.current = null;
+      return;
+    }
+    const now = Date.now();
+    if (!isSteady) {
+      steadySinceRef.current = null;
+      return;
+    }
+    if (steadySinceRef.current === null) {
+      steadySinceRef.current = now;
+      return;
+    }
+    if (now - steadySinceRef.current > 1200 && now - autoShotCooldownRef.current > 2500) {
+      autoShotCooldownRef.current = now;
+      steadySinceRef.current = null;
+      void captureOne();
+    }
+  }, [steadiness, isSteady, autoCapture, mode, busy, captureOne]);
+
+  // Auto mode: hand off to the native scanner (VisionKit / ML Kit) — live
+  // edge detection, auto-snap, perspective correction, multi-page.
+  const launchNativeScanner = useCallback(async () => {
+    setBusy(true);
+    try {
+      const result = await scanDocumentNative({ croppedImageQuality: 92 });
+      if (result.status === SCAN_STATUS_SUCCESS && result.scannedImages?.length) {
+        for (const uri of result.scannedImages) {
+          // Native output is already cropped + perspective-corrected.
+          // eslint-disable-next-line no-await-in-loop
+          await session.addCapture(uri.startsWith('file://') ? uri : `file://${uri}`, { preCropped: true });
+        }
+        router.push('/scanner/review');
+      }
+    } catch (e) {
+      Alert.alert('Scanner unavailable', e instanceof Error ? e.message : 'Falling back to Pro mode.');
+      switchMode('pro');
+    } finally {
+      setBusy(false);
+    }
+  }, [session, router]);
+
+  useEffect(() => {
+    if (mode === 'auto' && permission?.granted) {
+      void launchNativeScanner();
+    }
+    // Launch once per switch to auto — not on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, permission?.granted]);
+
+  if (!permission) return <View className="flex-1 bg-black" />;
+
+  if (!permission.granted) {
+    return (
+      <View className="flex-1 items-center justify-center bg-background px-8">
+        <ScanLine size={40} color="#6366f1" />
+        <Text className="mt-4 text-center text-lg font-semibold text-foreground">
+          Camera access needed
+        </Text>
+        <Text className="mt-1 text-center text-muted-foreground">
+          Allow camera access to scan documents, or pick photos from your library on the tool page.
+        </Text>
+        <View className="mt-6 w-full gap-3">
+          <Button title="Grant access" onPress={() => requestPermission()} />
+          <Button title="Go back" variant="outline" onPress={() => router.back()} />
+        </View>
+      </View>
+    );
+  }
+
+  const cycleSizeGuide = () =>
+    setSizeGuide((prev) => SIZE_GUIDES[(SIZE_GUIDES.indexOf(prev) + 1) % SIZE_GUIDES.length]);
+
+  return (
+    <View className="flex-1 bg-black">
+      {mode === 'pro' ? (
+        <CameraView
+          ref={cameraRef}
+          style={{ flex: 1 }}
+          facing="back"
+          flash={flash === 'torch' ? 'off' : flash}
+          enableTorch={flash === 'torch'}
+          autofocus="on">
+          {grid ? <GridOverlay /> : null}
+          <SizeGuide size={sizeGuide} viewWidth={winW} viewHeight={winH} />
+        </CameraView>
+      ) : (
+        <View className="flex-1 items-center justify-center">
+          <Text className="text-white/70">Opening document scanner…</Text>
+        </View>
+      )}
+
+      {/* Top bar */}
+      <View className="absolute left-0 right-0 top-14 flex-row items-center justify-between px-4">
+        <Pressable onPress={() => router.back()} hitSlop={8} className="rounded-full bg-black/40 p-2">
+          <X size={20} color="#fff" />
+        </Pressable>
+
+        <View className="flex-row overflow-hidden rounded-full bg-black/40">
+          {(['auto', 'pro'] as Mode[]).map((m) => {
+            const disabled = m === 'auto' && !nativeScannerAvailable;
+            return (
+              <Pressable
+                key={m}
+                onPress={() => switchMode(m)}
+                className={`px-4 py-1.5 ${mode === m ? 'bg-primary' : ''}`}>
+                <Text
+                  className={`text-sm font-semibold capitalize ${disabled ? 'text-white/40' : 'text-white'}`}>
+                  {m}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View className="w-9" />
+      </View>
+
+      {mode === 'pro' ? (
+        <>
+          {/* Right-side controls */}
+          <View className="absolute right-3 top-32 gap-3">
+            <FlashControl value={flash} onChange={setFlash} />
+            <HudButton
+              icon={<Grid3x3 size={20} color="#fff" />}
+              label="Grid"
+              active={grid}
+              onPress={() => setGrid((g) => !g)}
+            />
+            <HudButton
+              icon={<Ruler size={20} color="#fff" />}
+              label={sizeGuide === 'auto' ? 'Size' : sizeGuide.toUpperCase()}
+              active={sizeGuide !== 'auto'}
+              onPress={cycleSizeGuide}
+            />
+            <HudButton
+              icon={<Wand2 size={20} color="#fff" />}
+              label="Auto snap"
+              active={autoCapture}
+              onPress={() => setAutoCapture((v) => !v)}
+            />
+            <HudButton
+              icon={<Repeat size={20} color="#fff" />}
+              label="Continuous"
+              active={continuous}
+              onPress={() => setContinuous((v) => !v)}
+            />
+          </View>
+
+          {/* Bottom HUD */}
+          <View className="absolute bottom-0 left-0 right-0 pb-10">
+            <PageTray pages={session.pages} onPressPage={() => router.push('/scanner/review')} />
+
+            <View className="mt-3 flex-row items-center justify-between px-8">
+              <SteadyMeter steadiness={steadiness} isSteady={isSteady} />
+
+              {/* Shutter: tap = single, long-press = burst */}
+              <Pressable
+                onPress={() => {
+                  void captureOne().then(() => {
+                    if (!continuous && session.pages.length >= 0) router.push('/scanner/review');
+                  });
+                }}
+                onLongPress={() => void captureBurst()}
+                disabled={busy}
+                className="h-18 w-18 items-center justify-center">
+                <View
+                  className={`h-16 w-16 rounded-full border-4 border-white ${busy ? 'bg-white/40' : 'bg-white'}`}
+                />
+              </Pressable>
+
+              <Pressable
+                onPress={() => router.push('/scanner/review')}
+                disabled={session.pages.length === 0}
+                className={`h-12 w-12 items-center justify-center rounded-full ${
+                  session.pages.length > 0 ? 'bg-primary' : 'bg-white/20'
+                }`}>
+                {session.pages.length > 0 ? (
+                  <View className="items-center">
+                    <Check size={18} color="#fff" />
+                    <Text className="text-[10px] font-bold text-white">{session.pages.length}</Text>
+                  </View>
+                ) : (
+                  <Check size={18} color="#ffffff66" />
+                )}
+              </Pressable>
+            </View>
+            <Text className="mt-2 text-center text-[11px] text-white/60">
+              Tap to capture · hold for burst ×{BURST_COUNT}
+            </Text>
+          </View>
+        </>
+      ) : (
+        <View className="absolute bottom-16 left-0 right-0 items-center px-8">
+          <Button title="Reopen scanner" onPress={() => void launchNativeScanner()} loading={busy} />
+          {session.pages.length > 0 ? (
+            <Pressable onPress={() => router.push('/scanner/review')} className="mt-3">
+              <Text className="font-semibold text-primary">Review {session.pages.length} page(s)</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      )}
+    </View>
+  );
+}

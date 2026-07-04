@@ -62,6 +62,31 @@ The tool registry (`src/config/tools.ts`) is the single source of truth: all ~40
 tools render through the one generic `tool/[toolId]` screen (pick → configure →
 upload → process → download), so adding a tool is a registry entry.
 
+## Document scanner
+
+The scan-to-pdf tool opens a full camera scanner (`src/app/scanner/`) instead
+of the file picker. Two capture modes:
+
+- **Auto** — the platform's native scanner (VisionKit on iOS / ML Kit on
+  Android via `react-native-document-scanner-plugin`): live edge preview,
+  auto-capture, perspective correction, multi-page.
+- **Pro** — custom `expo-camera` screen: flash modes (off/auto/on/torch),
+  rule-of-thirds grid, A4/Letter/ID framing guides, accelerometer steadiness
+  meter with optional capture-on-steady, tap-to-capture, long-press burst
+  (×3), continuous batch scanning with a page tray.
+
+Each capture eagerly uploads full-res via the presigned flow, then calls
+`POST /api/organize-pdf/detect-edges {uploadId}` for corner suggestions
+(non-consuming — the same uploadId feeds the job). The review screen supports
+reorder/retake/delete, per-page crop adjustment (draggable corner editor with
+magnifier loupe + 90° rotation), document-size detection (A4/Letter/ID from
+quad aspect), enhancement (grayscale / B&W scan / color boost), and OCR in
+eng/deu/fra/spa/hin. The backend (`organize-pdf`) performs the perspective
+warp, rotation, enhancement, and page sizing in pure Go at job time.
+
+EXIF contract: corners are normalized against the *decoded* pixel grid, so
+every capture is re-encoded (orientation baked in) before upload.
+
 ## Notes / mobile deltas vs. web
 
 - **Live job progress** uses 2s polling (RN has no `EventSource`/SSE).

@@ -41,6 +41,7 @@ function RootNavigator() {
       <Stack.Screen name="(auth)" />
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="tool/[toolId]" options={{ headerShown: true, title: '' }} />
+      <Stack.Screen name="scanner" options={{ headerShown: false }} />
       <Stack.Screen name="orgs/index" options={{ headerShown: true, title: 'Workspaces' }} />
       <Stack.Screen name="orgs/[id]" options={{ headerShown: true, title: 'Workspace' }} />
       <Stack.Screen name="exports" options={{ headerShown: true, title: 'Exports' }} />

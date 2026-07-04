@@ -269,9 +269,24 @@ export interface ExtractPagesOptions {
   pages: string;
 }
 
+export interface ScanPageOptions {
+  /** Normalized 0..1 document quad (all four corners) for perspective warp. */
+  corners?: {
+    tl: { x: number; y: number };
+    tr: { x: number; y: number };
+    br: { x: number; y: number };
+    bl: { x: number; y: number };
+  };
+  rotation?: 0 | 90 | 180 | 270;
+}
+
 export interface ScanToPdfOptions {
   ocr?: boolean;
   language?: string;
+  pageSize?: 'auto' | 'a4' | 'letter' | 'id';
+  enhance?: 'none' | 'grayscale' | 'bw' | 'color-boost';
+  /** Per-page processing, index-aligned with the job's uploadIds. */
+  pages?: ScanPageOptions[];
 }
 
 export interface UnlockPdfOptions {

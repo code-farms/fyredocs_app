@@ -67,9 +67,20 @@ export const normalizeOptions = (toolId: ToolId, options: ToolOptions) => {
       return { language: opts.language || 'eng', ...(opts.dpi ? { dpi: opts.dpi } : {}) };
     }
     case 'scan-to-pdf': {
-      const opts = options as { ocr?: boolean; language?: string };
-      if (!opts.ocr) return undefined;
-      return { ocr: true, ...(opts.language ? { language: opts.language } : {}) };
+      const opts = options as import('@/types').ScanToPdfOptions;
+      const pages = (opts.pages ?? []).map((p) => ({
+        ...(p.corners ? { corners: p.corners } : {}),
+        ...(p.rotation ? { rotation: p.rotation } : {}),
+      }));
+      const hasPageWork = pages.some((p) => 'corners' in p || 'rotation' in p);
+      const payload: Record<string, unknown> = {
+        ...(opts.ocr ? { ocr: true } : {}),
+        ...(opts.ocr && opts.language ? { language: opts.language } : {}),
+        ...(opts.pageSize && opts.pageSize !== 'auto' ? { pageSize: opts.pageSize } : {}),
+        ...(opts.enhance && opts.enhance !== 'none' ? { enhance: opts.enhance } : {}),
+        ...(hasPageWork ? { pages } : {}),
+      };
+      return Object.keys(payload).length > 0 ? payload : undefined;
     }
     case 'password-protect': {
       const password = (options as { password?: string }).password;
