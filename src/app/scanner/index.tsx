@@ -280,12 +280,13 @@ export default function ScannerScreen() {
               <Pressable
                 onPress={() => {
                   void captureOne().then(() => {
-                    if (!continuous && session.pages.length >= 0) router.push('/scanner/review');
+                    // Single-shot mode: go straight to review after the capture.
+                    if (!continuous) router.push('/scanner/review');
                   });
                 }}
                 onLongPress={() => void captureBurst()}
                 disabled={busy}
-                className="h-18 w-18 items-center justify-center">
+                className="h-20 w-20 items-center justify-center">
                 <View
                   className={`h-16 w-16 rounded-full border-4 border-white ${busy ? 'bg-white/40' : 'bg-white'}`}
                 />
