@@ -7,7 +7,6 @@
     "icon": "./assets/images/fyredocs-icon.png",
     "scheme": "fyredocsapp",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
@@ -71,11 +70,20 @@
           "cameraPermission": "FyreDocs uses the camera to scan documents into PDF."
         }
       ],
-      "expo-sensors"
+      "expo-sensors",
+      "expo-image",
+      "expo-status-bar",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "cde7d050-7130-46de-b92e-5c8797d19da7"
+      }
     }
   }
 }

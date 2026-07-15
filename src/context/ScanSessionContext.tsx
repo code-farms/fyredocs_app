@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import * as FileSystem from 'expo-file-system/legacy';
 
 import { PickedFile } from '@/types';
 import { initUpload, putPart, completeUpload, readFileBlob, refreshPartUrls } from '@/api/uploadClient';
@@ -40,7 +41,7 @@ export interface ScanPage {
 interface ScanSessionValue {
   pages: ScanPage[];
   /** Bakes EXIF, registers the page, kicks off upload + detection. */
-  addCapture: (uri: string, opts?: { preCropped?: boolean }) => Promise<void>;
+  addCapture: (uri: string, opts?: { preCropped?: boolean; width?: number; height?: number }) => Promise<void>;
   removePage: (id: string) => void;
   movePage: (id: string, direction: -1 | 1) => void;
   updatePage: (id: string, patch: Partial<ScanPage>) => void;
@@ -112,31 +113,46 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const addCapture = useCallback(
-    async (uri: string, opts: { preCropped?: boolean } = {}) => {
-      // Bake EXIF orientation into pixels: backend corners are relative to
-      // the decoded pixel grid (Go ignores EXIF), so a no-op manipulation
-      // that re-encodes the JPEG keeps app and backend consistent.
-      const ctx = ImageManipulator.manipulate(uri);
-      const rendered = await ctx.renderAsync();
-      const saved = await rendered.saveAsync({
-        format: SaveFormat.JPEG,
-        compress: 0.92,
-      });
+    async (uri: string, opts: { preCropped?: boolean; width?: number; height?: number } = {}) => {
+      // Bake EXIF orientation into pixels: backend corners are relative to the
+      // decoded pixel grid (Go ignores EXIF), so a re-encode keeps app and
+      // backend consistent. The bake is best-effort — if it throws, fall back
+      // to the raw capture so a photo is never lost.
+      let finalUri = uri;
+      let width = opts.width ?? 0;
+      let height = opts.height ?? 0;
+      try {
+        const ctx = ImageManipulator.manipulate(uri);
+        const rendered = await ctx.renderAsync();
+        const saved = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.92 });
+        finalUri = saved.uri;
+        width = saved.width;
+        height = saved.height;
+      } catch (e) {
+        console.warn('[scanner] EXIF bake failed, using raw capture', e);
+      }
 
       pageCounter += 1;
       const id = `scan-${Date.now()}-${pageCounter}`;
       const fileName = `scan_${pageCounter}.jpg`;
 
-      // Blob size lookup for upload metadata.
-      const blob = await readFileBlob(saved.uri);
+      // File size for upload metadata via the legacy FS API (avoids the slow /
+      // fragile fetch().blob() base64 path on Android).
+      let fileSize = 0;
+      try {
+        const info = await FileSystem.getInfoAsync(finalUri);
+        if (info.exists && typeof info.size === 'number') fileSize = info.size;
+      } catch (e) {
+        console.warn('[scanner] getInfoAsync failed', e);
+      }
 
       const page: ScanPage = {
         id,
-        uri: saved.uri,
-        width: saved.width,
-        height: saved.height,
+        uri: finalUri,
+        width,
+        height,
         fileName,
-        fileSize: blob.size,
+        fileSize,
         uploadStatus: 'pending',
         preCropped: opts.preCropped,
         rotation: 0,

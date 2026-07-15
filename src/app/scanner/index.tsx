@@ -96,10 +96,11 @@ export default function ScannerScreen() {
     try {
       const photo = await camera.takePictureAsync({ quality: 0.92 });
       if (photo?.uri) {
-        await session.addCapture(photo.uri);
+        await session.addCapture(photo.uri, { width: photo.width, height: photo.height });
       }
-    } catch {
-      Alert.alert('Capture failed', 'Please try again.');
+    } catch (e) {
+      console.error('[scanner] capture failed', e);
+      Alert.alert('Capture failed', e instanceof Error ? e.message : String(e));
     } finally {
       capturingRef.current = false;
       setBusy(false);
