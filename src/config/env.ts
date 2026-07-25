@@ -17,8 +17,36 @@ const envUrl = (process.env.EXPO_PUBLIC_API_BASE_URL ?? '').trim();
 
 export const API_BASE_URL = (envUrl.length > 0 ? envUrl : DEFAULT_BASE_URL).replace(/\/$/, '');
 
+/**
+ * API version namespacing.
+ *
+ * The gateway serves every route under both the legacy unversioned prefixes
+ * (`/api/jobs`, `/auth/login`, `/admin/...`) and a canonical versioned root
+ * (`/api/v1/...`). Call sites keep the legacy spelling; the rewrite happens
+ * here, at the single point where a URL is built. Builds already in the wild
+ * keep working because the legacy aliases remain live.
+ *
+ * Set `EXPO_PUBLIC_API_VERSION_PREFIX=''` to target an older gateway that has
+ * no /api/v1 aliases.
+ */
+const versionPrefixEnv = process.env.EXPO_PUBLIC_API_VERSION_PREFIX;
+export const API_VERSION_PREFIX =
+  versionPrefixEnv === undefined ? '/api/v1' : versionPrefixEnv.trim();
+
+const versionPath = (path: string): string => {
+  const prefix = API_VERSION_PREFIX;
+  if (!prefix) return path;
+
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  if (normalized === prefix || normalized.startsWith(`${prefix}/`)) return normalized;
+  if (normalized === '/api') return prefix;
+  if (normalized.startsWith('/api/')) return `${prefix}${normalized.slice('/api'.length)}`;
+  if (normalized === '/auth' || normalized.startsWith('/auth/')) return `${prefix}${normalized}`;
+  if (normalized === '/admin' || normalized.startsWith('/admin/')) return `${prefix}${normalized}`;
+  return normalized;
+};
+
 export const buildApiUrl = (path: string): string => {
   if (path.startsWith('http://') || path.startsWith('https://')) return path;
-  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  return `${API_BASE_URL}${normalizedPath}`;
+  return `${API_BASE_URL}${versionPath(path)}`;
 };
