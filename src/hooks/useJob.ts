@@ -24,6 +24,15 @@ interface UseJobReturn {
 }
 
 /** Validates and normalizes per-tool options into the backend payload shape. */
+/**
+ * Translates UI options into each tool's backend payload.
+ *
+ * THE OTHER HALF of the contract described in
+ * src/components/options/ToolOptionsPanel.tsx — the keys read here must match the
+ * keys that component writes, with nothing enforcing it. Also diverges from the web
+ * app's own copy in src/hooks/useJob.ts, so a tool's options can behave differently
+ * on mobile than on web without any signal.
+ */
 export const normalizeOptions = (toolId: ToolId, options: ToolOptions) => {
   if (!options) return undefined;
 
@@ -146,6 +155,10 @@ export const normalizeOptions = (toolId: ToolId, options: ToolOptions) => {
  */
 export const useJob = ({
   pollingInterval = 2000,
+  // 300 attempts at the 2s mobile interval is a ~10 minute ceiling, matched to the
+  // longest jobs the backend allows (large OCR). Lower and a legitimate slow job
+  // would be abandoned mid-flight; higher and a genuinely stuck job polls the radio
+  // indefinitely on battery.
   maxPollingAttempts = 300,
   onComplete,
   onError,

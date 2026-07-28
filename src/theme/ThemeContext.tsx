@@ -33,7 +33,10 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
         }
       })
       .catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally
+    // runs once on mount to load the persisted theme. Including the setter in
+    // the deps would re-read storage on every change and clobber the user's
+    // just-made selection with the stored value.
   }, []);
 
   const setPreference = (p: ThemePreference) => {

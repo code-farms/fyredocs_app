@@ -1,4 +1,15 @@
 /** @type {import('tailwindcss').Config} */
+// Wraps a CSS custom property so Tailwind can still apply opacity modifiers to it.
+// The <alpha-value> placeholder is substituted by Tailwind at build time, which is
+// why the variables in src/global.css store bare HSL components ("222 47% 11%")
+// rather than a complete hsl() colour — a full colour string cannot take an alpha
+// channel this way.
+//
+// THREE-WAY SYNC: a token must exist in all of src/global.css (the values),
+// this file (the Tailwind mapping), and src/theme/colors.ts (for code that needs a
+// colour outside a className, such as chart props and native components). Adding it
+// to only some of the three leaves it working in some places and undefined in
+// others.
 const withOpacity = (v) => `hsl(var(${v}) / <alpha-value>)`;
 
 module.exports = {

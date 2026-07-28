@@ -1,3 +1,18 @@
+/**
+ * Nested stack for the scanner flow. Small but load-bearing.
+ *
+ * ScanSessionProvider wraps the Stack rather than sitting in the root layout, and
+ * that placement IS the design: captured pages, their crop quads, and their
+ * rotations live in that context, so mounting it here scopes the session to the
+ * scanner. State survives every index -> review -> crop navigation because those
+ * screens are children of one provider, and it is torn down automatically when the
+ * user leaves the scanner — no manual reset, and no stale pages waiting on the next
+ * visit.
+ *
+ * Hoisting this provider to the root layout would leak a previous scan into the
+ * next one. Pushing it down into the individual screens would lose the pages on
+ * every navigation.
+ */
 import { Stack } from 'expo-router';
 
 import { ScanSessionProvider } from '@/context/ScanSessionContext';

@@ -8,6 +8,10 @@ type CornerKey = 'tl' | 'tr' | 'br' | 'bl';
 const CORNERS: CornerKey[] = ['tl', 'tr', 'br', 'bl'];
 
 const HANDLE_R = 14;
+// Magnifier geometry. 96pt at 2.5x is the smallest loupe that still shows enough
+// surrounding context to place a corner on a document edge — the corner being
+// dragged sits under the user's fingertip, so without magnification it is hidden by
+// the finger itself.
 const LOUPE_SIZE = 96;
 const LOUPE_ZOOM = 2.5;
 
@@ -28,10 +32,20 @@ interface CornerEditorProps {
 export const CornerEditor = ({ imageUri, imageWidth, imageHeight, quad, onChange }: CornerEditorProps) => {
   const [container, setContainer] = useState({ w: 0, h: 0 });
   const [active, setActive] = useState<CornerKey | null>(null);
+  // Mirror of the quad prop, written on every render. The PanResponders below are
+  // created ONCE (see the note there) and would otherwise close over the quad from
+  // their creation render — so a second drag would move the corner from its original
+  // position rather than where it was left. Reading through this ref keeps them
+  // seeing current values without being recreated.
   const quadRef = useRef(quad);
   quadRef.current = quad;
 
-  // The displayed image rect inside the container (resizeMode="contain").
+  // The displayed image rect inside the container. resizeMode="contain" letterboxes
+  // the image, so the visible rect is smaller than the container and offset within
+  // it. Corner coordinates are normalized 0..1 against the IMAGE, meaning every
+  // touch must be converted through this rect — using container coordinates directly
+  // puts corners off by the letterbox margin, and the error grows with aspect-ratio
+  // mismatch.
   const display = useMemo(() => {
     if (!container.w || !container.h || !imageWidth || !imageHeight) {
       return { x: 0, y: 0, w: 0, h: 0 };

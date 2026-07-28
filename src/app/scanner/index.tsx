@@ -56,14 +56,25 @@ export default function ScannerScreen() {
   const [continuous, setContinuous] = useState(true);
   const [autoCapture, setAutoCapture] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Guards a capture already in flight. A ref, not state: the check and the set
+  // must both happen synchronously within one tap handler, and a state update would
+  // not be visible until the next render — letting a double-tap start two captures.
   const capturingRef = useRef(false);
 
   const { steadiness, isSteady } = useSteadiness(mode === 'pro' && !busy);
+  // Auto-capture runs on three refs rather than state because none of them should
+  // trigger a render, and the effect below must read their CURRENT values on every
+  // steadiness sample:
+  //   steadySinceRef      when the current steady stretch began (null = not steady)
+  //   autoShotCooldownRef when the last auto shot fired
+  //   capturingRef        whether a capture is already running (above)
   const steadySinceRef = useRef<number | null>(null);
   const autoShotCooldownRef = useRef(0);
 
-  // Restore preferred mode — but only honor "auto" when the native scanner
-  // is actually available in this runtime (it isn't in Expo Go).
+  // Restore the preferred mode, honouring "auto" only when the native scanner
+  // actually exists in this runtime. In Expo Go it does not (see
+  // src/lib/scanner/native.ts), so a persisted "auto" from a dev build would
+  // otherwise select a mode that cannot work and leave the user on a dead screen.
   useEffect(() => {
     AsyncStorage.getItem(MODE_KEY).then((stored) => {
       if (stored === 'auto' && nativeScannerAvailable) setMode('auto');
@@ -115,8 +126,20 @@ export default function ScannerScreen() {
     }
   }, [captureOne]);
 
-  // Auto-capture assist: fire when held steady for ~1.2s (with a cooldown so
-  // it doesn't machine-gun the same framing).
+  // Auto-capture assist. Two independent timings, and both are needed:
+  //
+  //   1200ms steady  — how long the device must be held still before firing. Long
+  //                    enough that panning across a page does not trip it, short
+  //                    enough that a user deliberately holding still does not think
+  //                    it is broken.
+  //   2500ms cooldown — minimum gap between auto shots. Without it, a document
+  //                    that stays steady after a capture immediately satisfies the
+  //                    steady condition again and the camera machine-guns the same
+  //                    framing.
+  //
+  // steadySinceRef is cleared on every exit path — losing steadiness, disabling
+  // auto-capture, going busy — so a stretch of steadiness always has to be earned
+  // fresh rather than resuming from a stale timestamp.
   useEffect(() => {
     if (!autoCapture || mode !== 'pro' || busy) {
       steadySinceRef.current = null;

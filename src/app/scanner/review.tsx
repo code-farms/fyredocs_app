@@ -35,7 +35,11 @@ export default function ReviewScreen() {
     },
   });
 
-  // Majority detected size across pages powers the default page size chip.
+  // Majority vote across pages, not the first page's size. A multi-page scan is
+  // usually one document, so the most common detected size is a better default than
+  // any single page — the first page in particular is often the least
+  // representative (a cover or a photographed ID). 'auto' is excluded from the vote
+  // so pages whose size could not be detected do not outvote the ones that were.
   const suggestedSize = useMemo((): DocSize => {
     const counts = new Map<DocSize, number>();
     pages.forEach((p) => counts.set(p.detectedSize, (counts.get(p.detectedSize) ?? 0) + 1));

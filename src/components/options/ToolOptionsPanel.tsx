@@ -20,6 +20,19 @@ const Label = ({ children }: { children: string }) => (
  * Renders the configure-stage controls for a tool, keyed by `tool.optionsPanel`.
  * The value object is merged into the job payload by useJob's normalizeOptions.
  */
+/**
+ * Renders the options UI for a tool and emits patches to the parent.
+ *
+ * ONE HALF OF AN UNENFORCED CROSS-FILE CONTRACT. The patches produced here are
+ * untyped `Record<string, unknown>` values, and their keys must match exactly what
+ * normalizeOptions in src/hooks/useJob.ts reads for the same tool. Nothing checks
+ * that — not TypeScript, not a test. A key renamed on one side is silently dropped
+ * on the other, and the failure surfaces as a tool ignoring an option the user
+ * clearly set, or as a job failing at processing time.
+ *
+ * If you change an option for a tool, change it in BOTH files. The web app has its
+ * own separate copy of the same pairing, which can also drift.
+ */
 export const ToolOptionsPanel = ({ tool, value, onChange }: Props) => {
   const set = (patch: Options) => onChange({ ...value, ...patch });
 

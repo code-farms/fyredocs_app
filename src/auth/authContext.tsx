@@ -1,3 +1,33 @@
+/**
+ * Session state for the mobile app. Deltas from the web app only — the shared auth
+ * model (HttpOnly cookies, refresh 2 minutes before expiry off a server timestamp,
+ * the unauthorized broadcast) is documented in the web app's
+ * src/auth/authContext.tsx. Read that first.
+ *
+ * TOKENS ARE NOT STORED IN SECURESTORE, AND THIS IS DELIBERATE. expo-secure-store
+ * is a declared dependency (package.json) and an app.json plugin entry, but it is
+ * never imported anywhere in src/ — check before assuming otherwise. Auth is
+ * purely cookie-jar: React Native's native networking stack (NSURLSession on iOS,
+ * OkHttp on Android) persists the httpOnly cookies auth-service sets and resends
+ * them on same-host requests, so the app never holds a token it could store. The
+ * unused dependency is what makes the opposite assumption so easy to reach; see
+ * src/auth/AppLock.tsx, which also explicitly stores no credential.
+ *
+ * MOBILE-SPECIFIC BEHAVIOURS:
+ * - isAuthedRef mirrors the auth flag on every render so the 401 listener can read
+ *   the current value without being re-subscribed each time it changes. Depending
+ *   on the state directly would tear down and re-add the listener constantly, and
+ *   an event arriving mid-swap would be dropped.
+ * - A 401 is interpreted differently for a guest than for a signed-in user: guests
+ *   are expected to be unauthenticated, so it must not present as a session
+ *   expiry.
+ * - Foreground re-check uses a 60-second window rather than the web app's tab
+ *   visibility, because a backgrounded app can be suspended for days and its
+ *   refresh timer will not have fired.
+ * - syncUser is a ladder: getMe, then refreshSession, then clearAuth. A user
+ *   returning after a long suspension must come back signed in if the refresh
+ *   cookie is still good.
+ */
 import {
   createContext,
   useCallback,

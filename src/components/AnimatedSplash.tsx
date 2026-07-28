@@ -4,7 +4,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 
 import { useColors } from '@/theme/colors';
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- static
+// asset: Metro resolves require() for images at bundle time.
 const mark = require('../../assets/images/fyredocs-mark.png');
 
 /**

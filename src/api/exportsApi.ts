@@ -25,6 +25,11 @@ export interface CreateExportInput {
   tagId?: string;
 }
 
+/**
+ * Export endpoints. Exports are generated server-side and bounded by a concurrency
+ * semaphore there (document-service), so a request can legitimately wait before
+ * work begins — treat a slow response as queued rather than failed.
+ */
 export const listExports = async (): Promise<ApiExport[]> => {
   try {
     const res = await apiJson<Envelope<ApiExport[]>>('/api/exports');

@@ -19,6 +19,19 @@ import { downloadAndShare } from '@/lib/download';
 import { formatBytes } from '@/lib/format';
 import { useColors, withAlpha } from '@/theme/colors';
 
+/**
+ * The single screen behind all ~40 tools.
+ *
+ * There is no per-tool screen: the tool is a route param, looked up in the registry
+ * at src/config/tools.ts, and everything visible — title, accent colour, accepted
+ * input types, options panel — is derived from that entry. Adding a tool means
+ * adding a registry entry, not a file. The corollary is that a change here affects
+ * every tool at once.
+ *
+ * Phase is explicit state rather than derived (the web app's ToolWorkbench derives
+ * it) because the mobile flow has a distinct 'select' step for choosing between
+ * documents, photos, and the camera, which has no equivalent on web.
+ */
 type Phase = 'select' | 'configure' | 'uploading' | 'processing' | 'complete';
 
 const STEPS = ['Files', 'Process', 'Done'];

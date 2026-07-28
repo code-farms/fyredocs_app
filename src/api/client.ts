@@ -9,6 +9,18 @@ import { buildApiUrl } from '@/config/env';
  * is no Authorization header here, exactly like the web app. On a 401 we hit
  * `/auth/refresh` once (shared lock) and retry; if that fails we notify
  * subscribers (the AuthProvider) to force sign-out.
+ *
+ * THERE IS NO OFFLINE SUPPORT. No NetInfo, no request queue, no react-query
+ * persistence — a request made without connectivity simply fails. AsyncStorage
+ * holds only four preference flags (scanner mode, app-lock enabled, theme, active
+ * org), never response data.
+ *
+ * What exists instead is graceful degradation in the read paths: several API
+ * modules return an empty result rather than throwing (see
+ * src/api/documentsApi.ts and src/api/notificationsApi.ts), so a list screen shows
+ * an empty state instead of an error. That is a deliberate UX choice and a
+ * trade-off worth knowing — it means a caller cannot distinguish "you have no
+ * documents" from "the request failed", and neither can the user.
  */
 
 export { buildApiUrl };

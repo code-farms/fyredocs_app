@@ -17,6 +17,15 @@ interface NotificationsPayload {
 
 type Envelope<T> = { success: boolean; message: string; data: T };
 
+/**
+ * Fetches the notification feed, returning an empty list on ANY failure rather
+ * than throwing.
+ *
+ * Deliberate degradation, not a swallowed bug: a bell that shows nothing is better
+ * than an error screen for a secondary surface. The cost is that "no
+ * notifications" and "request failed" are indistinguishable to both the caller and
+ * the user. See the offline note in src/api/client.ts.
+ */
 export const listNotifications = async (): Promise<NotificationsPayload> => {
   try {
     const res = await apiJson<Envelope<NotificationsPayload>>('/api/notifications');

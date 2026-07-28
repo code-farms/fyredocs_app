@@ -1,3 +1,8 @@
+/**
+ * Bottom tab bar. TAB ORDER IS DECLARATION ORDER — the Tabs.Screen sequence below
+ * is exactly what the user sees left to right, so reordering these JSX elements
+ * moves the tabs. There is no separate order prop.
+ */
 import { Tabs } from 'expo-router';
 import { FolderOpen, Home, LayoutGrid, User } from 'lucide-react-native';
 

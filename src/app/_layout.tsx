@@ -4,6 +4,30 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
+/**
+ * Root layout. THE PROVIDER NESTING ORDER BELOW IS LOAD-BEARING — each level
+ * depends on the ones outside it:
+ *
+ *   GestureHandlerRootView  must be outermost; gesture handling is broken for
+ *                           anything mounted outside it
+ *   SafeAreaProvider        insets must resolve before any screen lays out
+ *   ThemeProvider           colours are read during the first render below
+ *   QueryClientProvider     needed by every data hook, including AuthProvider's
+ *   AuthProvider            owns the session; must sit above anything that reads it
+ *   ActiveOrgProvider       scopes data to the selected workspace, needs the user
+ *   SplashGate              holds the native splash until the session resolves, so
+ *                           the app never flashes a signed-out UI to a signed-in
+ *                           user
+ *   AppLockGate             must be INSIDE auth (it gates an authenticated
+ *                           session) but OUTSIDE the Stack, or a locked app would
+ *                           still render the screen behind the lock
+ *   Stack                   the routes themselves
+ *
+ * Reordering any pair here produces a bug that looks unrelated to layout: gestures
+ * that do nothing, a theme flash, a lock screen with content visible behind it.
+ * Guests are first-class — the app does not redirect an unauthenticated visitor
+ * away, because every tool works without an account.
+ */
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { QueryClientProvider } from '@tanstack/react-query';
