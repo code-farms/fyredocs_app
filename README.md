@@ -70,22 +70,50 @@ of the file picker. Two capture modes:
 - **Auto** — the platform's native scanner (VisionKit on iOS / ML Kit on
   Android via `react-native-document-scanner-plugin`): live edge preview,
   auto-capture, perspective correction, multi-page.
-- **Pro** — custom `expo-camera` screen: flash modes (off/auto/on/torch),
-  rule-of-thirds grid, A4/Letter/ID framing guides, accelerometer steadiness
-  meter with optional capture-on-steady, tap-to-capture, long-press burst
-  (×3), continuous batch scanning with a page tray.
+- **Pro** — custom `react-native-vision-camera` (v5) screen with **on-device
+  live edge detection**: a TypeScript port of the backend's Hough detector
+  (`src/lib/scanner/detectLive.ts`, parity-tested against the Go fixtures)
+  runs in a frame-processor worklet on the camera's YUV stream at ~6 Hz and
+  drives a confidence-colored quad overlay — instant and fully offline. Plus:
+  flash modes (off/auto/on/torch), rule-of-thirds grid, A4/Letter/ID framing
+  guides, tap-to-capture, long-press burst (×3), continuous batch scanning
+  with a page tray. Auto-capture fires when the detected quad holds still
+  (`quadStability.ts` drift window), with accelerometer steadiness as a
+  secondary gate. In Expo Go (no native modules) Pro mode falls back to the
+  original `expo-camera` screen with steadiness-only auto-capture.
 
-Each capture eagerly uploads full-res via the presigned flow, then calls
-`POST /api/organize-pdf/detect-edges {uploadId}` for corner suggestions
-(non-consuming — the same uploadId feeds the job). The review screen supports
-reorder/retake/delete, per-page crop adjustment (draggable corner editor with
-magnifier loupe + 90° rotation), document-size detection (A4/Letter/ID from
-quad aspect), enhancement (grayscale / B&W scan / color boost), and OCR in
-eng/deu/fra/spa/hin. The backend (`organize-pdf`) performs the perspective
-warp, rotation, enhancement, and page sizing in pure Go at job time.
+Each capture is seeded with the last live-detected quad (offline crop
+suggestions), eagerly uploads full-res via the presigned flow, then calls
+`POST /api/organize-pdf/detect-edges {uploadId}` as an online refinement that
+only overwrites the seed at higher confidence (non-consuming — the same
+uploadId feeds the job). Sideways A4/Letter pages get an automatic 90°
+rotation suggestion (`autoRotate.ts`; user-overridable in crop).
+
+**On-device filters** (dev builds): every page defaults to one-tap Auto
+enhancement; the enhance editor (`src/app/scanner/enhance.tsx`, wand on a
+review row or "Apply & enhance" from crop) offers the 11 classic scanner
+filters (Original/Color/Magic Color/B&W/Grayscale/Lighten/Darken/High
+Contrast/Text/Magazine/Photo), brightness/contrast/sharpness/saturation/
+warmth sliders, and noise-reduction / shadow-removal / background-clean /
+border-trim toggles. All of it is one SkSL grade shader
+(`src/lib/scanner/filters.ts`) rendered live via `@shopify/react-native-skia`
+with Reanimated shared-value uniforms (slider drags never re-render React).
+On Apply, the filtered page is baked to a ≤4096px JPEG
+(`src/lib/scanner/enhanceEngine.ts`) and uploaded in the background; the job
+then uses the baked upload with `enhance: 'none'`. Neutral (Original) pages
+ship their original upload unchanged. In Expo Go the legacy backend enhance
+modes (grayscale / B&W scan / color boost) remain available in review.
+
+The review screen supports reorder/retake/delete, per-page crop adjustment
+(draggable corner editor with magnifier loupe + 90° rotation), document-size
+detection (A4/Letter/ID from quad aspect), per-page filters (above), and OCR
+in eng/deu/fra/spa/hin. The backend (`organize-pdf`) performs the perspective
+warp, rotation, and page sizing in pure Go at job time.
 
 EXIF contract: corners are normalized against the *decoded* pixel grid, so
-every capture is re-encoded (orientation baked in) before upload.
+every capture is re-encoded (orientation baked in) before upload. Filter
+bakes preserve that grid (modulo uniform scale), so corners stay valid
+against the baked upload.
 
 ## Notes / mobile deltas vs. web
 

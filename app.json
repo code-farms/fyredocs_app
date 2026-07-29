@@ -13,7 +13,8 @@
         "NSFaceIDUsageDescription": "FyreDocs uses Face ID to unlock the app.",
         "NSPhotoLibraryUsageDescription": "FyreDocs needs access to your photos to convert images to PDF.",
         "NSCameraUsageDescription": "FyreDocs uses the camera to scan documents into PDF."
-      }
+      },
+      "bundleIdentifier": "com.anonymous.fyredocs-app"
     },
     "android": {
       "adaptiveIcon": {

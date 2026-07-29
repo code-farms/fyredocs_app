@@ -42,6 +42,21 @@ export const clampQuad = (q: Quad): Quad => ({
 const dist = (a: QuadPoint, b: QuadPoint) => Math.hypot(b.x - a.x, b.y - a.y);
 
 /**
+ * Shrinks a quad toward its centroid by `fraction` of each corner's distance.
+ * Border cleanup uses this instead of touching pixels: pulling the crop in by
+ * ~2% removes the dark sliver of background that survives edge detection.
+ */
+export const insetQuad = (q: Quad, fraction: number): Quad => {
+  const cx = (q.tl.x + q.tr.x + q.br.x + q.bl.x) / 4;
+  const cy = (q.tl.y + q.tr.y + q.br.y + q.bl.y) / 4;
+  const pull = (p: QuadPoint): QuadPoint => ({
+    x: p.x + (cx - p.x) * fraction,
+    y: p.y + (cy - p.y) * fraction,
+  });
+  return { tl: pull(q.tl), tr: pull(q.tr), br: pull(q.br), bl: pull(q.bl) };
+};
+
+/**
  * Aspect ratio (long side / short side) of the physical document implied by
  * a quad on a photo of pixel size w×h. Uses the mean of opposite edge
  * lengths in pixel space.

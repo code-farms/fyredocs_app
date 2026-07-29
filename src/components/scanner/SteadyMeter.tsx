@@ -35,20 +35,43 @@ export const useSteadiness = (enabled: boolean): { steadiness: number; isSteady:
   return { steadiness, isSteady: steadiness > 0.85 };
 };
 
-/** Visual steadiness bar for the capture HUD. */
-export const SteadyMeter = ({ steadiness, isSteady }: { steadiness: number; isSteady: boolean }) => (
-  <View className="items-center">
-    <View className="h-1.5 w-24 overflow-hidden rounded-full bg-white/25">
-      <View
-        className="h-full rounded-full"
-        style={{
-          width: `${Math.round(steadiness * 100)}%`,
-          backgroundColor: isSteady ? '#22c55e' : '#facc15',
-        }}
-      />
+/**
+ * Visual steadiness bar for the capture HUD.
+ *
+ * With live edge detection (VisionCamera builds), the label reflects both
+ * signals auto-capture needs: a stably-detected document AND a still phone.
+ * `edgeState` stays undefined on the expo-camera fallback, where only the
+ * accelerometer signal exists — the label then keeps its original two states.
+ */
+export const SteadyMeter = ({
+  steadiness,
+  isSteady,
+  edgeState,
+}: {
+  steadiness: number;
+  isSteady: boolean;
+  /** 'searching' = no stable document yet; 'locked' = edges are stable. */
+  edgeState?: 'searching' | 'locked';
+}) => {
+  const label =
+    edgeState === 'searching'
+      ? 'Looking for document'
+      : isSteady
+        ? 'Steady'
+        : 'Hold still';
+  const filled = edgeState === 'searching' ? false : isSteady;
+  return (
+    <View className="items-center">
+      <View className="h-1.5 w-24 overflow-hidden rounded-full bg-white/25">
+        <View
+          className="h-full rounded-full"
+          style={{
+            width: `${Math.round(steadiness * 100)}%`,
+            backgroundColor: filled ? '#22c55e' : '#facc15',
+          }}
+        />
+      </View>
+      <Text className="mt-1 text-[10px] font-medium text-white/80">{label}</Text>
     </View>
-    <Text className="mt-1 text-[10px] font-medium text-white/80">
-      {isSteady ? 'Steady' : 'Hold still'}
-    </Text>
-  </View>
-);
+  );
+};

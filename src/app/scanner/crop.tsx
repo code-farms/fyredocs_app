@@ -4,6 +4,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { RotateCw, ScanSearch, Undo2 } from 'lucide-react-native';
 
 import { useScanSession } from '@/context/ScanSessionContext';
+import { skiaAvailable } from '@/lib/scanner/enhanceEngine';
 import { CornerEditor } from '@/components/scanner/CornerEditor';
 import { Button } from '@/components/ui/Button';
 import { DOC_SIZE_LABELS, Quad, classifyDocSize, fullImageQuad } from '@/lib/scanner/quad';
@@ -37,6 +38,17 @@ export default function CropScreen() {
       detectedSize: classifyDocSize(quad, page.width, page.height),
     });
     router.back();
+  };
+
+  // Same commit, but lands on the enhance editor instead of back on review —
+  // replace (not push) so backing out of enhance skips this crop screen.
+  const saveAndEnhance = () => {
+    updatePage(page.id, {
+      corners: quad,
+      rotation,
+      detectedSize: classifyDocSize(quad, page.width, page.height),
+    });
+    router.replace({ pathname: '/scanner/enhance', params: { pageId: page.id } });
   };
 
   return (
@@ -82,6 +94,11 @@ export default function CropScreen() {
             </View>
           </View>
           <Button title="Apply crop" onPress={save} />
+          {skiaAvailable ? (
+            <View className="mt-2">
+              <Button title="Apply & enhance" variant="outline" onPress={saveAndEnhance} />
+            </View>
+          ) : null}
         </View>
       </View>
     </>

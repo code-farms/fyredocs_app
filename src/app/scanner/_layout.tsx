@@ -24,6 +24,7 @@ export default function ScannerLayout() {
         <Stack.Screen name="index" />
         <Stack.Screen name="review" options={{ headerShown: true, title: 'Review scan' }} />
         <Stack.Screen name="crop" options={{ headerShown: true, title: 'Adjust crop' }} />
+        <Stack.Screen name="enhance" options={{ headerShown: true, title: 'Enhance' }} />
       </Stack>
     </ScanSessionProvider>
   );

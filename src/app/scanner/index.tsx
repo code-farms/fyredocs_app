@@ -8,11 +8,18 @@ import { Check, Grid3x3, Repeat, Ruler, ScanLine, Wand2, X } from 'lucide-react-
 import { useScanSession } from '@/context/ScanSessionContext';
 import { SCAN_STATUS_SUCCESS, nativeScannerAvailable, scanDocumentNative } from '@/lib/scanner/native';
 import { DocSize } from '@/lib/scanner/quad';
+import { QuadStabilityTracker } from '@/lib/scanner/quadStability';
+import { visionCameraAvailable } from '@/lib/scanner/vision';
 import { GridOverlay } from '@/components/scanner/GridOverlay';
 import { SizeGuide } from '@/components/scanner/SizeGuide';
 import { SteadyMeter, useSteadiness } from '@/components/scanner/SteadyMeter';
 import { FlashControl, FlashSetting } from '@/components/scanner/FlashControl';
 import { PageTray } from '@/components/scanner/PageTray';
+import {
+  LiveDetectionEvent,
+  VisionProCamera,
+  VisionProCameraRef,
+} from '@/components/scanner/VisionProCamera';
 import { Button } from '@/components/ui/Button';
 
 const MODE_KEY = 'fyredocs.scanner.mode';
@@ -49,6 +56,7 @@ export default function ScannerScreen() {
   const [permission, requestPermission] = useCameraPermissions();
 
   const cameraRef = useRef<CameraView | null>(null);
+  const visionRef = useRef<VisionProCameraRef | null>(null);
   const [mode, setMode] = useState<Mode>('pro');
   const [flash, setFlash] = useState<FlashSetting>('off');
   const [grid, setGrid] = useState(false);
@@ -70,6 +78,19 @@ export default function ScannerScreen() {
   //   capturingRef        whether a capture is already running (above)
   const steadySinceRef = useRef<number | null>(null);
   const autoShotCooldownRef = useRef(0);
+
+  // Live edge detection (VisionCamera builds only). The tracker turns raw
+  // ~6 Hz detections into an edge-stability verdict; the latest confident
+  // detection seeds addCapture so crop suggestions work offline.
+  const stabilityRef = useRef(new QuadStabilityTracker());
+  const lastDetectionRef = useRef<LiveDetectionEvent | null>(null);
+  const [edgesStable, setEdgesStable] = useState(false);
+
+  const handleDetection = useCallback((event: LiveDetectionEvent) => {
+    lastDetectionRef.current = event.confidence > 0 ? event : null;
+    const stable = stabilityRef.current.push(event, event.at);
+    setEdgesStable((prev) => (prev === stable ? prev : stable));
+  }, []);
 
   // Restore the preferred mode, honouring "auto" only when the native scanner
   // actually exists in this runtime. In Expo Go it does not (see
@@ -100,14 +121,34 @@ export default function ScannerScreen() {
   }, [permission, requestPermission]);
 
   const captureOne = useCallback(async () => {
+    if (capturingRef.current) return;
+    const vision = visionRef.current;
     const camera = cameraRef.current;
-    if (!camera || capturingRef.current) return;
+    if (!vision && !camera) return;
     capturingRef.current = true;
     setBusy(true);
     try {
-      const photo = await camera.takePictureAsync({ quality: 0.92 });
-      if (photo?.uri) {
-        await session.addCapture(photo.uri, { width: photo.width, height: photo.height });
+      if (vision) {
+        // A detection older than ~1.5s is a stale framing (user moved the
+        // phone since) — better no seed than a wrong one.
+        const live = lastDetectionRef.current;
+        const liveQuad =
+          live && Date.now() - live.at < 1500
+            ? { quad: live.quad, confidence: live.confidence }
+            : undefined;
+        const photo = await vision.capture(flash);
+        if (photo?.uri) {
+          await session.addCapture(photo.uri, {
+            width: photo.width,
+            height: photo.height,
+            liveQuad,
+          });
+        }
+      } else if (camera) {
+        const photo = await camera.takePictureAsync({ quality: 0.92 });
+        if (photo?.uri) {
+          await session.addCapture(photo.uri, { width: photo.width, height: photo.height });
+        }
       }
     } catch (e) {
       console.error('[scanner] capture failed', e);
@@ -116,7 +157,7 @@ export default function ScannerScreen() {
       capturingRef.current = false;
       setBusy(false);
     }
-  }, [session]);
+  }, [session, flash]);
 
   const captureBurst = useCallback(async () => {
     for (let i = 0; i < BURST_COUNT; i += 1) {
@@ -126,7 +167,12 @@ export default function ScannerScreen() {
     }
   }, [captureOne]);
 
-  // Auto-capture assist. Two independent timings, and both are needed:
+  // Auto-capture assist. With live edge detection (VisionCamera builds) the
+  // PRIMARY gate is edge stability — the detector must have held a confident
+  // lock on the same quad for a full window (~1.3s, see QuadStabilityTracker)
+  // — and accelerometer steadiness stays as a secondary gate so a pan that
+  // happens to track a document never fires mid-motion. Without live
+  // detection (Expo Go), the original steadiness-only behavior applies:
   //
   //   1200ms steady  — how long the device must be held still before firing. Long
   //                    enough that panning across a page does not trip it, short
@@ -146,7 +192,7 @@ export default function ScannerScreen() {
       return;
     }
     const now = Date.now();
-    if (!isSteady) {
+    if (!isSteady || (visionCameraAvailable && !edgesStable)) {
       steadySinceRef.current = null;
       return;
     }
@@ -154,12 +200,15 @@ export default function ScannerScreen() {
       steadySinceRef.current = now;
       return;
     }
-    if (now - steadySinceRef.current > 1200 && now - autoShotCooldownRef.current > 2500) {
+    // The edge-stability window already encodes ~1.3s of sustained lock, so
+    // the additional steady wait shrinks when detection is driving the gate.
+    const steadyWait = visionCameraAvailable ? 300 : 1200;
+    if (now - steadySinceRef.current > steadyWait && now - autoShotCooldownRef.current > 2500) {
       autoShotCooldownRef.current = now;
       steadySinceRef.current = null;
       void captureOne();
     }
-  }, [steadiness, isSteady, autoCapture, mode, busy, captureOne]);
+  }, [steadiness, isSteady, edgesStable, autoCapture, mode, busy, captureOne]);
 
   // Auto mode: hand off to the native scanner (VisionKit / ML Kit) — live
   // edge detection, auto-snap, perspective correction, multi-page.
@@ -218,15 +267,21 @@ export default function ScannerScreen() {
     <View className="flex-1 bg-black">
       {mode === 'pro' ? (
         <>
-          {/* CameraView takes no children — overlays are absolute siblings. */}
-          <CameraView
-            ref={cameraRef}
-            style={StyleSheet.absoluteFill}
-            facing="back"
-            flash={flash === 'torch' ? 'off' : flash}
-            enableTorch={flash === 'torch'}
-            autofocus="on"
-          />
+          {visionCameraAvailable ? (
+            // VisionCamera path: live on-device edge detection + quad overlay.
+            <VisionProCamera ref={visionRef} active flash={flash} onDetection={handleDetection} />
+          ) : (
+            // Expo Go fallback — no frame access, detection stays post-capture.
+            // CameraView takes no children — overlays are absolute siblings.
+            <CameraView
+              ref={cameraRef}
+              style={StyleSheet.absoluteFill}
+              facing="back"
+              flash={flash === 'torch' ? 'off' : flash}
+              enableTorch={flash === 'torch'}
+              autofocus="on"
+            />
+          )}
           {grid ? <GridOverlay /> : null}
           <SizeGuide size={sizeGuide} viewWidth={winW} viewHeight={winH} />
         </>
@@ -298,7 +353,11 @@ export default function ScannerScreen() {
             <PageTray pages={session.pages} onPressPage={() => router.push('/scanner/review')} />
 
             <View className="mt-3 flex-row items-center justify-between px-8">
-              <SteadyMeter steadiness={steadiness} isSteady={isSteady} />
+              <SteadyMeter
+                steadiness={steadiness}
+                isSteady={isSteady}
+                edgeState={visionCameraAvailable ? (edgesStable ? 'locked' : 'searching') : undefined}
+              />
 
               {/* Shutter: tap = single, long-press = burst */}
               <Pressable

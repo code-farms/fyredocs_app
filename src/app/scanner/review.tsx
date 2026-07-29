@@ -1,11 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
-import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Crop, Loader, Plus, Trash2 } from 'lucide-react-native';
+import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Crop, Loader, Plus, Trash2, Wand2 } from 'lucide-react-native';
 
 import { ScanPage, useScanSession } from '@/context/ScanSessionContext';
 import { ScanToPdfOptions } from '@/types';
-import { DOC_SIZE_LABELS, DocSize } from '@/lib/scanner/quad';
+import { skiaAvailable } from '@/lib/scanner/enhanceEngine';
+import { FILTER_LABELS, isNeutralEnhancement } from '@/lib/scanner/filters';
+import { DOC_SIZE_LABELS, DocSize, fullImageQuad, insetQuad } from '@/lib/scanner/quad';
 import { Segmented } from '@/components/ui/Segmented';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
@@ -56,9 +58,18 @@ export default function ReviewScreen() {
 
   const allUploaded = pages.length > 0 && pages.every((p) => p.uploadStatus === 'uploaded');
   const anyFailed = pages.some((p) => p.uploadStatus === 'failed');
+  // Pages still baking/uploading their filtered variant. A 'failed' bake is
+  // NOT pending — that page simply ships its original upload.
+  const enhancePending = pages.some(
+    (p) => p.enhancedUploadStatus === 'pending' || p.enhancedUploadStatus === 'uploading'
+  );
 
   const createPdf = () => {
-    const uploadIds = pages.map((p) => p.uploadId).filter(Boolean) as string[];
+    // Filtered pages submit their baked upload; everything else (neutral
+    // enhancement, failed bake, Expo Go) submits the original.
+    const uploadIds = pages
+      .map((p) => (p.enhancedUploadStatus === 'uploaded' && p.enhancedUploadId ? p.enhancedUploadId : p.uploadId))
+      .filter(Boolean) as string[];
     if (uploadIds.length !== pages.length) {
       Alert.alert('Still uploading', 'Wait for all pages to finish uploading.');
       return;
@@ -68,11 +79,20 @@ export default function ReviewScreen() {
       ocr,
       ...(ocr ? { language } : {}),
       pageSize: effectiveSize,
-      enhance,
+      // With on-device filters the pixels are already graded before upload —
+      // the backend must not enhance again. The wire field stays for
+      // compatibility (and carries the legacy choice in Expo Go).
+      enhance: skiaAvailable ? 'none' : enhance,
       pages: pages.map((p) => {
         // Prefer user-adjusted corners; fall back to detected corners for
         // pages that didn't come pre-cropped from the native scanner.
-        const corners = p.corners ?? (p.preCropped ? undefined : p.detected);
+        let corners = p.corners ?? (p.preCropped ? undefined : p.detected);
+        // Border cleanup is pure geometry: pull the crop 2% toward the
+        // centroid. Pre-cropped/uncropped pages get it against the full
+        // frame, which trims the residual background sliver.
+        if (p.enhancement?.borderCleanup) {
+          corners = insetQuad(corners ?? fullImageQuad(), 0.02);
+        }
         return {
           ...(corners ? { corners } : {}),
           ...(p.rotation ? { rotation: p.rotation } : {}),
@@ -130,6 +150,13 @@ export default function ReviewScreen() {
                 <Text className="text-[11px] text-foreground">Auto-cropped</Text>
               </View>
             ) : null}
+            {page.enhancement && !isNeutralEnhancement(page.enhancement) ? (
+              <View className="rounded-full bg-primary/10 px-2 py-0.5">
+                <Text className="text-[11px] font-medium text-primary">
+                  {FILTER_LABELS[page.enhancement.filter]}
+                </Text>
+              </View>
+            ) : null}
           </View>
         </View>
         <View className="flex-row items-center gap-1.5">
@@ -144,10 +171,20 @@ export default function ReviewScreen() {
             <Loader size={13} color="#94a3b8" />
           )}
           <Text className="text-[11px] text-muted-foreground">{formatBytes(page.fileSize)}</Text>
+          {page.enhancedUploadStatus === 'pending' || page.enhancedUploadStatus === 'uploading' ? (
+            <Text className="text-[11px] text-muted-foreground">· Enhancing…</Text>
+          ) : null}
         </View>
       </View>
 
       <View className="items-center justify-between py-0.5">
+        {skiaAvailable ? (
+          <Pressable
+            onPress={() => router.push({ pathname: '/scanner/enhance', params: { pageId: page.id } })}
+            hitSlop={6}>
+            <Wand2 size={16} color="#C20FBD" />
+          </Pressable>
+        ) : null}
         <Pressable onPress={() => movePage(page.id, -1)} disabled={index === 0} hitSlop={6}>
           <ChevronLeft size={18} color={index === 0 ? '#cbd5e1' : '#64748b'} style={{ transform: [{ rotate: '90deg' }] }} />
         </Pressable>
@@ -201,17 +238,27 @@ export default function ReviewScreen() {
               ]}
             />
 
-            <Text className="mb-2 mt-4 text-sm font-medium text-foreground">Enhancement</Text>
-            <Segmented
-              value={enhance}
-              onChange={setEnhance}
-              options={[
-                { label: 'Original', value: 'none' },
-                { label: 'Grayscale', value: 'grayscale' },
-                { label: 'B&W scan', value: 'bw' },
-                { label: 'Color boost', value: 'color-boost' },
-              ]}
-            />
+            {skiaAvailable ? (
+              // On-device filters replaced the backend enhance modes: each
+              // page carries its own filter, edited via the wand on its row.
+              <Text className="mt-4 text-xs text-muted-foreground">
+                Filters are applied per page — tap the wand on a page to enhance it.
+              </Text>
+            ) : (
+              <>
+                <Text className="mb-2 mt-4 text-sm font-medium text-foreground">Enhancement</Text>
+                <Segmented
+                  value={enhance}
+                  onChange={setEnhance}
+                  options={[
+                    { label: 'Original', value: 'none' },
+                    { label: 'Grayscale', value: 'grayscale' },
+                    { label: 'B&W scan', value: 'bw' },
+                    { label: 'Color boost', value: 'color-boost' },
+                  ]}
+                />
+              </>
+            )}
 
             <View className="mt-4 flex-row items-center justify-between">
               <Text className="text-sm font-medium text-foreground">Make searchable (OCR)</Text>
@@ -237,11 +284,15 @@ export default function ReviewScreen() {
               <Button
                 title={pages.length > 1 ? `Create PDF (${pages.length} pages)` : 'Create PDF'}
                 onPress={createPdf}
-                disabled={!allUploaded}
+                disabled={!allUploaded || enhancePending}
               />
-              {!allUploaded && pages.length > 0 ? (
+              {(!allUploaded || enhancePending) && pages.length > 0 ? (
                 <Text className="mt-2 text-center text-xs text-muted-foreground">
-                  {anyFailed ? 'Some uploads failed — tap "Retry upload" on the page.' : 'Uploading pages…'}
+                  {anyFailed
+                    ? 'Some uploads failed — tap "Retry upload" on the page.'
+                    : enhancePending && allUploaded
+                      ? 'Enhancing pages…'
+                      : 'Uploading pages…'}
                 </Text>
               ) : null}
             </View>
