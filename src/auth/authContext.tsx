@@ -83,6 +83,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   }, []);
 
+  // The timer callback must re-schedule the NEXT refresh, i.e. call the very
+  // function that created it. Recursing by name would read the const inside
+  // its own initializer, so the self-call goes through a ref that an effect
+  // fills in after definition — by the time any timer fires, it is set.
+  const scheduleTokenRefreshRef = useRef<((expiresAtMs?: number | null) => void) | null>(null);
+
   // Schedule a refresh 2 minutes before the access token expires. Uses the
   // server-provided expiry (accessExpiresAt) since the cookie is httpOnly.
   const scheduleTokenRefresh = useCallback(
@@ -103,7 +109,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             setRole(result.user.role ?? null);
             setPlan(result.user.planName ?? 'free');
             setIsAuthenticated(true);
-            scheduleTokenRefresh(result.accessExpiresAt);
+            scheduleTokenRefreshRef.current?.(result.accessExpiresAt);
           }
         } catch {
           // refresh failed — user will get 401 on next API call
@@ -112,6 +118,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     },
     [clearRefreshTimer]
   );
+  useEffect(() => {
+    scheduleTokenRefreshRef.current = scheduleTokenRefresh;
+  }, [scheduleTokenRefresh]);
 
   const hydrateAuth = useCallback(
     (me: AuthUser, accessExpiresAt?: number | null) => {
@@ -133,9 +142,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, [clearRefreshTimer]);
 
   // Track auth state in a ref so the unauthorized handler can read it without
-  // re-subscribing.
+  // re-subscribing. Updated post-commit (refs must not be written in render);
+  // the handler only fires on network 401s, which never race a commit.
   const isAuthedRef = useRef(false);
-  isAuthedRef.current = isAuthenticated;
+  useEffect(() => {
+    isAuthedRef.current = isAuthenticated;
+  }, [isAuthenticated]);
 
   // Force sign-out when a 401/403 bubbles up — but only if we actually had a
   // session. Guests browse tools freely; an unauthorized response on an
@@ -170,7 +182,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, [hydrateAuth, clearAuth]);
 
   useEffect(() => {
-    void syncUser();
+    // Deferred a tick: syncUser sets isLoading synchronously, and a sync
+    // setState inside the effect body would cascade a render. isLoading
+    // starts true, so nothing flashes in the gap.
+    const t = setTimeout(() => void syncUser(), 0);
+    return () => clearTimeout(t);
   }, [syncUser]);
 
   // Re-check auth when the app returns to the foreground (RN analog of the

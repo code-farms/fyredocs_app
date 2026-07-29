@@ -9,7 +9,6 @@ import { skiaAvailable } from '@/lib/scanner/enhanceEngine';
 import { FILTER_LABELS, isNeutralEnhancement } from '@/lib/scanner/filters';
 import { DOC_SIZE_LABELS, DocSize, fullImageQuad, insetQuad } from '@/lib/scanner/quad';
 import { Segmented } from '@/components/ui/Segmented';
-import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { ProgressBar } from '@/components/ProgressBar';
 import { useJob } from '@/hooks/useJob';

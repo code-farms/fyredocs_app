@@ -133,7 +133,7 @@ export const useFileUpload = (): UseFileUploadReturn => {
     try {
       for (let i = 0; i < picked.length; i += 1) {
         const file = picked[i];
-        // eslint-disable-next-line no-await-in-loop -- parts are uploaded
+         
         // SEQUENTIALLY on purpose. Unlike the web app's 4-way parallelism, a
         // phone has limited bandwidth and memory: concurrent part uploads hold
         // several blobs in memory at once and compete for the same radio, which

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Alert, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { Building2, Check, ChevronRight, Plus, User } from 'lucide-react-native';
+import { Building2, Check, ChevronRight, User } from 'lucide-react-native';
 
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Button } from '@/components/ui/Button';

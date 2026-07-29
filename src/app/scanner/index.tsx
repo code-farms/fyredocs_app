@@ -162,7 +162,7 @@ export default function ScannerScreen() {
   const captureBurst = useCallback(async () => {
     for (let i = 0; i < BURST_COUNT; i += 1) {
       // Sequential — the camera can't overlap captures.
-      // eslint-disable-next-line no-await-in-loop
+       
       await captureOne();
     }
   }, [captureOne]);
@@ -219,7 +219,7 @@ export default function ScannerScreen() {
       if (result.status === SCAN_STATUS_SUCCESS && result.scannedImages?.length) {
         for (const uri of result.scannedImages) {
           // Native output is already cropped + perspective-corrected.
-          // eslint-disable-next-line no-await-in-loop
+           
           await session.addCapture(uri.startsWith('file://') ? uri : `file://${uri}`, { preCropped: true });
         }
         router.push('/scanner/review');
@@ -234,7 +234,10 @@ export default function ScannerScreen() {
 
   useEffect(() => {
     if (mode === 'auto' && permission?.granted) {
-      void launchNativeScanner();
+      // Deferred a tick: launchNativeScanner flips `busy` synchronously, and
+      // a sync setState inside the effect body would cascade a render.
+      const t = setTimeout(() => void launchNativeScanner(), 0);
+      return () => clearTimeout(t);
     }
     // Launch once per switch to auto — not on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -15,7 +15,6 @@
 
 import * as FileSystem from 'expo-file-system/legacy';
 
-import type * as SkiaModule from '@shopify/react-native-skia';
 import type { SkImage, SkRuntimeEffect, SkSurface } from '@shopify/react-native-skia';
 
 import {
@@ -27,7 +26,7 @@ import {
   resolveGradeUniforms,
 } from './filters';
 
-type Skia = typeof SkiaModule;
+type Skia = typeof import('@shopify/react-native-skia');
 
 let skiaMod: Skia | null = null;
 try {

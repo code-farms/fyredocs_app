@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { CheckCircle2, Download, FileText, Plus, UploadCloud, X } from 'lucide-react-native';
+import { CheckCircle2, Download, FileText, UploadCloud, X } from 'lucide-react-native';
 
 import { getPopularTools, getToolById } from '@/config/tools';
 import { getNavGroupMeta } from '@/config/navigation';

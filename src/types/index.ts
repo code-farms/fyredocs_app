@@ -307,13 +307,13 @@ export interface SignPdfOptions {
 }
 
 export interface EditPdfOptions {
-  annotations: Array<{
+  annotations: {
     type: 'text';
     content: string;
     page: number;
     position: string;
     fontSize: number;
-  }>;
+  }[];
 }
 
 export type ToolOptions =

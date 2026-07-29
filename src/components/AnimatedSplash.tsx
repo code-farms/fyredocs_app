@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, Image, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Image, StyleSheet, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 
 import { useColors } from '@/theme/colors';
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- static
+ 
 // asset: Metro resolves require() for images at bundle time.
 const mark = require('../../assets/images/fyredocs-mark.png');
 
@@ -17,12 +17,15 @@ const mark = require('../../assets/images/fyredocs-mark.png');
 export const AnimatedSplash = ({ finish, onExited }: { finish: boolean; onExited: () => void }) => {
   const colors = useColors();
 
-  const tileScale = useRef(new Animated.Value(0.85)).current;
-  const contentOpacity = useRef(new Animated.Value(0)).current;
-  const wordmarkShift = useRef(new Animated.Value(10)).current;
-  const glow = useRef(new Animated.Value(0)).current;
-  const overlayOpacity = useRef(new Animated.Value(1)).current;
-  const overlayScale = useRef(new Animated.Value(1)).current;
+  // Lazy state, not refs: these are read during render (interpolate/styles),
+  // which refs must not be. The initializer runs once, so each Animated.Value
+  // is still created exactly one time per mount.
+  const [tileScale] = useState(() => new Animated.Value(0.85));
+  const [contentOpacity] = useState(() => new Animated.Value(0));
+  const [wordmarkShift] = useState(() => new Animated.Value(10));
+  const [glow] = useState(() => new Animated.Value(0));
+  const [overlayOpacity] = useState(() => new Animated.Value(1));
+  const [overlayScale] = useState(() => new Animated.Value(1));
 
   const [reduceMotion, setReduceMotion] = useState(false);
   const enteredRef = useRef(false);

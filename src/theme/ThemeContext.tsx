@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useColorScheme } from 'nativewind';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -24,30 +24,38 @@ export const ThemeProvider = ({ children }: { children: ReactNode }) => {
   const { colorScheme, setColorScheme } = useColorScheme();
   const [preference, setPreferenceState] = useState<ThemePreference>('system');
 
+  // The persisted theme must be applied exactly once. The guard ref (not an
+  // empty dep array) is what enforces that: setColorScheme can then live in
+  // the deps honestly, and a re-run from a changed setter identity no-ops
+  // instead of re-reading storage and clobbering a just-made selection.
+  const loadedRef = useRef(false);
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY)
       .then((stored) => {
+        if (loadedRef.current) return;
+        loadedRef.current = true;
         if (stored === 'light' || stored === 'dark' || stored === 'system') {
           setPreferenceState(stored);
           setColorScheme(stored);
         }
       })
       .catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally
-    // runs once on mount to load the persisted theme. Including the setter in
-    // the deps would re-read storage on every change and clobber the user's
-    // just-made selection with the stored value.
-  }, []);
+  }, [setColorScheme]);
 
-  const setPreference = (p: ThemePreference) => {
-    setPreferenceState(p);
-    setColorScheme(p);
-    AsyncStorage.setItem(STORAGE_KEY, p).catch(() => {});
-  };
+  const setPreference = useCallback(
+    (p: ThemePreference) => {
+      // A user choice outranks whatever the storage read might still deliver.
+      loadedRef.current = true;
+      setPreferenceState(p);
+      setColorScheme(p);
+      AsyncStorage.setItem(STORAGE_KEY, p).catch(() => {});
+    },
+    [setColorScheme]
+  );
 
   const value = useMemo(
     () => ({ preference, setPreference, active: colorScheme === 'dark' ? 'dark' : ('light' as 'light' | 'dark') }),
-    [preference, colorScheme]
+    [preference, setPreference, colorScheme]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

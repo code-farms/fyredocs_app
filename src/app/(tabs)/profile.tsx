@@ -14,7 +14,7 @@ import { canUseBiometrics, isAppLockEnabled, setAppLockEnabled } from '@/auth/Ap
 import { useThemePreference } from '@/theme/ThemeContext';
 import { useColors } from '@/theme/colors';
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports -- static
+ 
 // asset: Metro resolves require() for images at bundle time, so an ESM import
 // would not produce a resolvable RN asset reference.
 const logo = require('../../../assets/images/fyredocs-logo.png');

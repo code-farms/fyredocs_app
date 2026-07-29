@@ -1,10 +1,11 @@
-import { forwardRef, useCallback, useImperativeHandle, useMemo, useState } from 'react';
+import { forwardRef, useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { scheduleOnRN } from 'react-native-worklets';
 import type { Frame } from 'react-native-vision-camera';
 
 import { LiveDetection, detectQuadInLuma, subsampleLuma } from '@/lib/scanner/detectLive';
 import { orientQuadToUp, orientedDims } from '@/lib/scanner/frameTransform';
+import { Quad } from '@/lib/scanner/quad';
 import { getVisionCamera } from '@/lib/scanner/vision';
 import { FlashSetting } from '@/components/scanner/FlashControl';
 import { LiveQuadOverlay } from '@/components/scanner/LiveQuadOverlay';
@@ -49,6 +50,18 @@ interface Props {
 const FRAME_SKIP = 5;
 /** Working width for the detector, matching the tuned constants in detectLive.ts. */
 const DETECT_WIDTH = 240;
+/** Exponential smoothing factor per detection — higher follows faster. */
+const SMOOTHING = 0.45;
+
+const smoothQuad = (prev: Quad | null, next: Quad): Quad => {
+  if (!prev) return next;
+  const mix = (a: number, b: number) => a + (b - a) * SMOOTHING;
+  const pt = (key: keyof Quad) => ({
+    x: mix(prev[key].x, next[key].x),
+    y: mix(prev[key].y, next[key].y),
+  });
+  return { tl: pt('tl'), tr: pt('tr'), br: pt('br'), bl: pt('bl') };
+};
 
 export const VisionProCamera = forwardRef<VisionProCameraRef, Props>(
   ({ active, flash, onDetection }, ref) => {
@@ -59,11 +72,22 @@ export const VisionProCamera = forwardRef<VisionProCameraRef, Props>(
     const device = useCameraDevice('back');
     const [viewSize, setViewSize] = useState({ width: 0, height: 0 });
     const [detection, setDetection] = useState<LiveDetectionEvent | null>(null);
+    const smoothedRef = useRef<Quad | null>(null);
 
     const handleDetection = useCallback(
       (quadEvent: Omit<LiveDetectionEvent, 'at'>) => {
         const event: LiveDetectionEvent = { ...quadEvent, at: Date.now() };
-        setDetection(event);
+        // The overlay gets an exponentially smoothed quad so the polygon
+        // glides instead of jittering between detector runs; consumers
+        // (stability tracking, capture seeding) get the RAW detection —
+        // smoothing would understate drift and bias the auto-capture gate.
+        if (event.confidence > 0) {
+          smoothedRef.current = smoothQuad(smoothedRef.current, event.quad);
+          setDetection({ ...event, quad: smoothedRef.current });
+        } else {
+          smoothedRef.current = null;
+          setDetection(event);
+        }
         onDetection?.(event);
       },
       [onDetection]

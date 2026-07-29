@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as FileSystem from 'expo-file-system/legacy';
 
@@ -89,8 +89,14 @@ let pageCounter = 0;
 
 export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
   const [pages, setPages] = useState<ScanPage[]>([]);
+  // Latest-pages mirror for async work (uploads, bakes, retries) that must
+  // read current state without re-creating callbacks. Written post-commit —
+  // refs must not be written during render — which is safe here because every
+  // reader runs from async/event contexts, never mid-render.
   const pagesRef = useRef(pages);
-  pagesRef.current = pages;
+  useEffect(() => {
+    pagesRef.current = pages;
+  }, [pages]);
 
   const updatePage = useCallback((id: string, patch: Partial<ScanPage>) => {
     setPages((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
