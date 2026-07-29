@@ -1,0 +1,182 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import type { ApiDocument } from '@/api/documentsApi';
+import { importCloudDocument, linkServerDocument, saveScanToLibrary } from '@/lib/library/importers';
+import * as store from '@/lib/library/store';
+import type { LibraryQuery, LocalDocumentPatch } from '@/lib/library/types';
+import type { JobResult } from '@/types';
+
+/**
+ * React-query surface over the local library.
+ *
+ * Every hook sets `networkMode: 'always'` — the client default ('online')
+ * PAUSES queries while offline, which would break the local store in exactly
+ * the scenario it exists for. SQLite is the persistence; no cache plugin.
+ */
+
+const LOCAL = { networkMode: 'always' as const };
+
+export const useLocalLibrary = (query: LibraryQuery, enabled = true) =>
+  useQuery({
+    queryKey: ['library', 'documents', query],
+    queryFn: () => store.listDocuments(query),
+    enabled,
+    ...LOCAL,
+  });
+
+export const useLocalDocument = (id: string) =>
+  useQuery({
+    queryKey: ['library', 'document', id],
+    queryFn: () => store.getDocument(id),
+    enabled: id.length > 0,
+    ...LOCAL,
+  });
+
+export const useDocumentTagIds = (documentId: string) =>
+  useQuery({
+    queryKey: ['library', 'documentTags', documentId],
+    queryFn: () => store.listDocumentTagIds(documentId),
+    enabled: documentId.length > 0,
+    ...LOCAL,
+  });
+
+export const useRecentDocuments = (limit = 10) =>
+  useQuery({
+    queryKey: ['library', 'recent', limit],
+    queryFn: () => store.listRecentDocuments(limit),
+    ...LOCAL,
+  });
+
+export const useLocalFolders = () =>
+  useQuery({ queryKey: ['library', 'folders'], queryFn: () => store.listFolders(), ...LOCAL });
+
+export const useLocalTags = () =>
+  useQuery({ queryKey: ['library', 'tags'], queryFn: () => store.listTags(), ...LOCAL });
+
+export const useLibraryStats = () =>
+  useQuery({ queryKey: ['library', 'stats'], queryFn: () => store.libraryStats(), ...LOCAL });
+
+export const useLibraryMutations = () => {
+  const qc = useQueryClient();
+  // Documents/recent/stats change together on almost every write; folders
+  // and tags have their own keys and only invalidate when touched.
+  const invalidateDocs = () => {
+    void qc.invalidateQueries({ queryKey: ['library', 'documents'] });
+    void qc.invalidateQueries({ queryKey: ['library', 'document'] });
+    void qc.invalidateQueries({ queryKey: ['library', 'recent'] });
+    void qc.invalidateQueries({ queryKey: ['library', 'stats'] });
+  };
+  const invalidateFolders = () => void qc.invalidateQueries({ queryKey: ['library', 'folders'] });
+  const invalidateTags = () => {
+    void qc.invalidateQueries({ queryKey: ['library', 'tags'] });
+    void qc.invalidateQueries({ queryKey: ['library', 'documentTags'] });
+  };
+
+  return {
+    update: useMutation({
+      mutationFn: ({ id, patch }: { id: string; patch: LocalDocumentPatch }) =>
+        store.updateDocument(id, patch),
+      onSuccess: invalidateDocs,
+      ...LOCAL,
+    }),
+    duplicate: useMutation({
+      mutationFn: (id: string) => store.duplicateDocument(id),
+      onSuccess: invalidateDocs,
+      ...LOCAL,
+    }),
+    trash: useMutation({
+      mutationFn: (id: string) => store.trashDocument(id),
+      onSuccess: invalidateDocs,
+      ...LOCAL,
+    }),
+    restore: useMutation({
+      mutationFn: (id: string) => store.restoreDocument(id),
+      onSuccess: invalidateDocs,
+      ...LOCAL,
+    }),
+    purge: useMutation({
+      mutationFn: (id: string) => store.purgeDocument(id),
+      onSuccess: invalidateDocs,
+      ...LOCAL,
+    }),
+    touchLastOpened: useMutation({
+      mutationFn: (id: string) => store.touchLastOpened(id),
+      onSuccess: () => void qc.invalidateQueries({ queryKey: ['library', 'recent'] }),
+      ...LOCAL,
+    }),
+    createFolder: useMutation({
+      mutationFn: ({ name, parentId }: { name: string; parentId: string | null }) =>
+        store.createFolder(name, parentId),
+      onSuccess: invalidateFolders,
+      ...LOCAL,
+    }),
+    renameFolder: useMutation({
+      mutationFn: ({ id, name }: { id: string; name: string }) => store.renameFolder(id, name),
+      onSuccess: invalidateFolders,
+      ...LOCAL,
+    }),
+    moveFolder: useMutation({
+      mutationFn: ({ id, parentId }: { id: string; parentId: string | null }) =>
+        store.moveFolder(id, parentId),
+      onSuccess: invalidateFolders,
+      ...LOCAL,
+    }),
+    deleteFolder: useMutation({
+      mutationFn: (id: string) => store.deleteFolder(id),
+      onSuccess: () => {
+        invalidateFolders();
+        invalidateDocs(); // contained documents moved
+      },
+      ...LOCAL,
+    }),
+    createTag: useMutation({
+      mutationFn: ({ name, color }: { name: string; color?: string }) => store.createTag(name, color),
+      onSuccess: invalidateTags,
+      ...LOCAL,
+    }),
+    deleteTag: useMutation({
+      mutationFn: (id: string) => store.deleteTag(id),
+      onSuccess: () => {
+        invalidateTags();
+        invalidateDocs();
+      },
+      ...LOCAL,
+    }),
+    attachTag: useMutation({
+      mutationFn: ({ documentId, tagId }: { documentId: string; tagId: string }) =>
+        store.attachTag(documentId, tagId),
+      onSuccess: invalidateTags,
+      ...LOCAL,
+    }),
+    detachTag: useMutation({
+      mutationFn: ({ documentId, tagId }: { documentId: string; tagId: string }) =>
+        store.detachTag(documentId, tagId),
+      onSuccess: invalidateTags,
+      ...LOCAL,
+    }),
+    saveScan: useMutation({
+      mutationFn: ({
+        result,
+        docName,
+        jobId,
+        orgId,
+      }: {
+        result: JobResult;
+        docName: string;
+        jobId: string;
+        orgId?: string;
+      }) => saveScanToLibrary(result, docName, { jobId, orgId }),
+      onSuccess: invalidateDocs,
+      ...LOCAL,
+    }),
+    importCloud: useMutation({
+      mutationFn: ({ doc, downloadUrl, orgId }: { doc: ApiDocument; downloadUrl: string; orgId?: string }) =>
+        importCloudDocument(doc, downloadUrl, orgId),
+      onSuccess: invalidateDocs,
+      ...LOCAL,
+    }),
+  };
+};
+
+export { linkServerDocument };
+export type { LibraryQuery, LocalDocumentPatch };

@@ -7,6 +7,7 @@ import { useAuth } from '@/auth/authContext';
 import { useActiveOrg } from '@/context/ActiveOrgContext';
 import { documentDownloadUrl } from '@/api/documentsApi';
 import { useDocument, useDocumentMutations, useFolders } from '@/hooks/useDocuments';
+import { useLibraryMutations } from '@/hooks/useLibrary';
 import { downloadAndShare } from '@/lib/download';
 import { toast } from '@/lib/toast';
 import { formatBytes, formatDate } from '@/lib/format';
@@ -19,6 +20,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { PromptModal } from '@/components/ui/PromptModal';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { MetaRow } from '@/components/library/MetaRow';
 import { Heading, Text } from '@/components/ui/Typography';
 
 /**
@@ -31,15 +33,6 @@ import { Heading, Text } from '@/components/ui/Typography';
  * bytes), rename, move to trash.
  */
 
-const MetaRow = ({ label, value, last = false }: { label: string; value: string; last?: boolean }) => (
-  <View className={`flex-row items-center justify-between py-3 ${last ? '' : 'border-b border-border'}`}>
-    <Text tone="muted">{label}</Text>
-    <Text className="ml-4 flex-1 text-right" numberOfLines={1}>
-      {value}
-    </Text>
-  </View>
-);
-
 export default function DocumentDetailScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -51,6 +44,7 @@ export default function DocumentDetailScreen() {
   const doc = useDocument(id ?? '', orgId, isAuthenticated);
   const folders = useFolders(orgId, isAuthenticated);
   const mut = useDocumentMutations(orgId);
+  const libMut = useLibraryMutations();
 
   const [renameOpen, setRenameOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -169,6 +163,24 @@ export default function DocumentDetailScreen() {
             variant="gradient"
             loading={downloading}
             onPress={() => void onShare()}
+          />
+        ) : null}
+        {downloadUrl ? (
+          <Button
+            title={libMut.importCloud.isPending ? 'Downloading…' : 'Download to device'}
+            variant="outline"
+            loading={libMut.importCloud.isPending}
+            onPress={() =>
+              libMut.importCloud.mutate(
+                { doc: document, downloadUrl, orgId },
+                {
+                  // Repeat taps upsert on serverId — bytes refresh, no duplicate row.
+                  onSuccess: () => toast.success('Saved on this device'),
+                  onError: () =>
+                    toast.error('Download failed — the processed file may have expired.'),
+                }
+              )
+            }
           />
         ) : null}
         <Button title="Rename" variant="outline" onPress={() => setRenameOpen(true)} />

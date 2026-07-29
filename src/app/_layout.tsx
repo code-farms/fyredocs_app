@@ -40,6 +40,11 @@ import { ThemeProvider } from '@/theme/ThemeContext';
 import { AnimatedSplash } from '@/components/AnimatedSplash';
 import { ConfirmHost } from '@/components/ui/ConfirmSheet';
 import { ToastHost } from '@/components/ui/Toast';
+import { initLibrary } from '@/lib/library/init';
+
+// Local library: migrate + retention sweep, off the render path. Module
+// scope (not an effect) so it runs exactly once per JS context.
+initLibrary();
 
 // Keep the native splash up until the JS animated splash takes over.
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -73,6 +78,7 @@ function RootNavigator() {
       <Stack.Screen name="admin/index" options={{ headerShown: true, title: 'Analytics' }} />
       <Stack.Screen name="settings" options={{ headerShown: true, title: 'Settings' }} />
       <Stack.Screen name="document/[id]" options={{ headerShown: true, title: '' }} />
+      <Stack.Screen name="library/[id]" options={{ headerShown: true, title: '' }} />
     </Stack>
   );
 }

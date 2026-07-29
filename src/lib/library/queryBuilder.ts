@@ -1,0 +1,218 @@
+/**
+ * Pure SQL builders for the library store — every function returns
+ * `{sql, params}` and touches no native module, so the exact SQL each
+ * LibraryQuery produces is unit-tested in Node. db.ts executes the output.
+ *
+ * Clause order is deterministic on purpose: tests assert whole SQL strings.
+ */
+
+import type { LibraryQuery, LocalDocumentPatch, LocalFolder } from './types';
+
+export type SqlValue = string | number | null;
+
+export interface BuiltQuery {
+  sql: string;
+  params: SqlValue[];
+}
+
+/** Escapes LIKE wildcards so user input matches literally. */
+export const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`);
+
+/**
+ * SELECT for documents. Filter semantics documented on LibraryQuery.
+ * Default browsing hides archived AND trashed documents.
+ */
+export const buildListDocuments = (query: LibraryQuery): BuiltQuery => {
+  const where: string[] = [];
+  const params: SqlValue[] = [];
+
+  if (query.trashed) {
+    where.push('trashed_at IS NOT NULL');
+  } else {
+    where.push('trashed_at IS NULL');
+    // Archived is a shelf, not a state you browse past: excluded unless the
+    // caller asks for it (true = archived only, false = explicitly live).
+    if (query.archived === undefined || query.archived === false) {
+      where.push('archived = 0');
+    } else {
+      where.push('archived = 1');
+    }
+  }
+
+  if (query.q) {
+    where.push("name LIKE ? ESCAPE '\\' COLLATE NOCASE");
+    params.push(`%${escapeLike(query.q)}%`);
+  }
+
+  if (query.folderId === 'root') {
+    where.push('folder_id IS NULL');
+  } else if (query.folderId) {
+    where.push('folder_id = ?');
+    params.push(query.folderId);
+  }
+
+  if (query.tagIds && query.tagIds.length > 0) {
+    // AND semantics: the document must carry every listed tag.
+    const placeholders = query.tagIds.map(() => '?').join(',');
+    where.push(
+      `id IN (SELECT document_id FROM document_tags WHERE tag_id IN (${placeholders}) GROUP BY document_id HAVING COUNT(DISTINCT tag_id) = ?)`
+    );
+    params.push(...query.tagIds, query.tagIds.length);
+  }
+
+  if (query.types && query.types.length > 0) {
+    const placeholders = query.types.map(() => '?').join(',');
+    where.push(`file_type IN (${placeholders})`);
+    params.push(...query.types);
+  }
+
+  if (query.dateFrom !== undefined) {
+    where.push('created_at >= ?');
+    params.push(query.dateFrom);
+  }
+  if (query.dateTo !== undefined) {
+    where.push('created_at <= ?');
+    params.push(query.dateTo);
+  }
+  if (query.sizeMin !== undefined) {
+    where.push('file_size >= ?');
+    params.push(query.sizeMin);
+  }
+  if (query.sizeMax !== undefined) {
+    where.push('file_size <= ?');
+    params.push(query.sizeMax);
+  }
+  if (query.favorite) {
+    where.push('favorite = 1');
+  }
+
+  const order: string[] = [];
+  if (query.trashed) {
+    order.push('trashed_at DESC');
+  } else {
+    if (query.pinnedFirst ?? true) order.push('pinned DESC');
+    const sort = query.sort ?? 'date';
+    const dir = query.dir ?? (sort === 'name' ? 'asc' : 'desc');
+    const dirSql = dir === 'asc' ? 'ASC' : 'DESC';
+    if (sort === 'name') order.push(`name COLLATE NOCASE ${dirSql}`);
+    else if (sort === 'size') order.push(`file_size ${dirSql}`);
+    else order.push(`created_at ${dirSql}`);
+    // Stable tiebreak so pagination never straddles equal keys.
+    order.push('created_at DESC', 'id');
+  }
+
+  let sql = `SELECT * FROM documents WHERE ${where.join(' AND ')} ORDER BY ${order.join(', ')}`;
+  if (query.limit !== undefined) {
+    sql += ' LIMIT ?';
+    params.push(query.limit);
+    if (query.offset !== undefined) {
+      sql += ' OFFSET ?';
+      params.push(query.offset);
+    }
+  }
+  return { sql, params };
+};
+
+/** Recent documents: opened-or-created, newest first. */
+export const buildRecentDocuments = (limit: number): BuiltQuery => ({
+  sql:
+    'SELECT * FROM documents WHERE trashed_at IS NULL AND archived = 0 ' +
+    'ORDER BY COALESCE(last_opened_at, created_at) DESC LIMIT ?',
+  params: [limit],
+});
+
+/** UPDATE for a document organization patch; always bumps updated_at. */
+export const buildUpdateDocument = (
+  id: string,
+  patch: LocalDocumentPatch,
+  now: number
+): BuiltQuery | null => {
+  const sets: string[] = [];
+  const params: SqlValue[] = [];
+  if (patch.name !== undefined) {
+    sets.push('name = ?');
+    params.push(patch.name);
+  }
+  if (patch.folderId !== undefined) {
+    sets.push('folder_id = ?');
+    params.push(patch.folderId);
+  }
+  if (patch.favorite !== undefined) {
+    sets.push('favorite = ?');
+    params.push(patch.favorite ? 1 : 0);
+  }
+  if (patch.pinned !== undefined) {
+    sets.push('pinned = ?');
+    params.push(patch.pinned ? 1 : 0);
+  }
+  if (patch.archived !== undefined) {
+    sets.push('archived = ?');
+    params.push(patch.archived ? 1 : 0);
+  }
+  if (sets.length === 0) return null;
+  sets.push('updated_at = ?');
+  params.push(now, id);
+  return { sql: `UPDATE documents SET ${sets.join(', ')} WHERE id = ?`, params };
+};
+
+/**
+ * Recursive CTE selecting a folder's id plus every descendant folder id.
+ * Used by folder delete (subtree) and folder-scoped operations.
+ */
+export const buildFolderSubtree = (folderId: string): BuiltQuery => ({
+  sql:
+    'WITH RECURSIVE subtree(id) AS (' +
+    'SELECT id FROM folders WHERE id = ? ' +
+    'UNION ALL ' +
+    'SELECT f.id FROM folders f JOIN subtree s ON f.parent_id = s.id' +
+    ') SELECT id FROM subtree',
+  params: [folderId],
+});
+
+/**
+ * Whether re-parenting `folderId` under `newParentId` would create a cycle.
+ * Pure walk over the flat folder list (the store passes all folders) —
+ * a cycle exists when newParentId is folderId itself or a descendant of it.
+ */
+export const wouldCreateCycle = (
+  folders: Pick<LocalFolder, 'id' | 'parentId'>[],
+  folderId: string,
+  newParentId: string | null
+): boolean => {
+  if (newParentId === null) return false;
+  if (newParentId === folderId) return true;
+  const byId = new Map(folders.map((f) => [f.id, f.parentId]));
+  // Walk UP from the proposed parent; hitting folderId means the proposed
+  // parent lives inside folderId's subtree. Visited-set guards pre-existing
+  // corrupt cycles from hanging the walk.
+  const visited = new Set<string>();
+  let cursor: string | null | undefined = newParentId;
+  while (cursor) {
+    if (cursor === folderId) return true;
+    if (visited.has(cursor)) return true;
+    visited.add(cursor);
+    cursor = byId.get(cursor);
+  }
+  return false;
+};
+
+/**
+ * Full path of a folder ("Work / Invoices") from the flat list. Shared by
+ * breadcrumbs and detail rows; null parent chain stops at root.
+ */
+export const folderPath = (
+  folders: Pick<LocalFolder, 'id' | 'parentId' | 'name'>[],
+  folderId: string | null
+): string[] => {
+  if (!folderId) return [];
+  const byId = new Map(folders.map((f) => [f.id, f]));
+  const path: string[] = [];
+  const visited = new Set<string>();
+  let cursor = byId.get(folderId);
+  while (cursor && !visited.has(cursor.id)) {
+    visited.add(cursor.id);
+    path.unshift(cursor.name);
+    cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+  }
+  return path;
+};

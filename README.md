@@ -115,6 +115,33 @@ every capture is re-encoded (orientation baked in) before upload. Filter
 bakes preserve that grid (modulo uniform scale), so corners stay valid
 against the baked upload.
 
+## Local-first library (Phase 3)
+
+The device is the primary document store. An expo-sqlite database
+(`src/lib/library/` — pure SQL builders in `queryBuilder.ts`, the only native
+imports isolated in `db.ts`/`files.ts`) plus bytes under
+`Paths.document/library/docs` hold every saved document and ALL organization
+state: nested folders, tags, favorites, pin, archive, trash (30-day local
+retention), sort and filters.
+
+Why local is the source of truth: the backend has no fields for any of that,
+its list is hardcoded `created_at DESC`, its search is word-based (not
+substring), and its metadata PATCH is a **full replace** — writing flags into
+`metadata` would destroy `metadata.jobId` and permanently break the
+document's download URL. The DB stores file paths RELATIVE to the library
+dir (the container path changes per install), and all library react-query
+hooks use `networkMode: 'always'` so the store works offline.
+
+Flow: every "Save" after a scan downloads the finished PDF's bytes to the
+device first (guests included — the library needs no account), then, for
+signed-in users, background-links the server copy that materializes from the
+job event (`serverId` on the local row; name-only server PATCH, never
+metadata). Cloud documents can be pulled down via "Download to device"
+(upserts on serverId — no duplicates). Files tab = **On device / Cloud /
+Trash**; the sign-in gate exists only inside Cloud. Local document detail is
+`src/app/library/[id].tsx` (share is direct — bytes are local); cloud detail
+stays `src/app/document/[id].tsx`.
+
 ## Notes / mobile deltas vs. web
 
 - **Live job progress** uses 2s polling (RN has no `EventSource`/SSE).

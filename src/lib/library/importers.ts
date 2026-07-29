@@ -1,0 +1,111 @@
+/**
+ * Bridges between the outside world (job pipeline, cloud library) and the
+ * local store. These are the ONLY entry points that create library bytes.
+ *
+ * NOTE: `saveScanToLibrary` replaced the old find-the-server-doc-then-
+ * navigate flow — the local write is now primary and instant; the server
+ * link is a background nicety.
+ */
+
+import { findDocumentByJob, updateDocument as updateServerDocument, type ApiDocument } from '@/api/documentsApi';
+import type { JobResult } from '@/types';
+
+import { docRelPath, downloadToLibrary } from './files';
+import { newId, stripExtension } from './ids';
+import * as store from './store';
+import type { LocalDocument } from './types';
+
+/**
+ * Saves a finished scan job's PDF to the device. Bytes land in the library
+ * dir BEFORE the row is inserted — on any failure the store is untouched
+ * and the caller can retry (the job download URL stays valid until
+ * result.expiresAt).
+ */
+export const saveScanToLibrary = async (
+  result: JobResult,
+  docName: string,
+  opts: { jobId: string; orgId?: string }
+): Promise<LocalDocument> => {
+  const id = newId();
+  const fileType = 'pdf';
+  const relPath = docRelPath(id, fileType);
+  const size = await downloadToLibrary(result.downloadUrl, relPath);
+  return store.createDocument({
+    id,
+    name: docName.trim() || stripExtension(result.fileName),
+    fileType,
+    mimeType: 'application/pdf',
+    fileSize: size || result.fileSize || 0,
+    filePath: relPath,
+    source: 'scan',
+    jobId: opts.jobId,
+    orgId: opts.orgId,
+  });
+};
+
+/**
+ * "Download to device" for a cloud document. Upserts on serverId: a repeat
+ * import refreshes the bytes in place and PRESERVES local organization
+ * state (folder, tags, flags) — local is the source of truth for those.
+ */
+export const importCloudDocument = async (
+  doc: ApiDocument,
+  downloadUrl: string,
+  orgId?: string
+): Promise<LocalDocument> => {
+  const existing = await store.findByServerId(doc.id);
+  const fileType = doc.fileType || 'pdf';
+
+  if (existing) {
+    const size = await downloadToLibrary(downloadUrl, existing.filePath);
+    await store.replaceDocumentBytes(existing.id, {
+      fileSize: size || doc.fileSize,
+      mimeType: doc.mimeType,
+    });
+    return (await store.getDocument(existing.id)) as LocalDocument;
+  }
+
+  const id = newId();
+  const relPath = docRelPath(id, fileType);
+  const size = await downloadToLibrary(downloadUrl, relPath);
+  const jobId = typeof doc.metadata?.jobId === 'string' ? doc.metadata.jobId : undefined;
+  return store.createDocument({
+    id,
+    name: doc.name,
+    fileType,
+    mimeType: doc.mimeType,
+    fileSize: size || doc.fileSize,
+    filePath: relPath,
+    source: 'cloud-download',
+    serverId: doc.id,
+    jobId,
+    orgId,
+  });
+};
+
+/**
+ * Background link between a just-saved local scan and the server document
+ * that materializes asynchronously from the same job (NATS consumer).
+ * Fire-and-forget: failures are silent — the local save already succeeded,
+ * and the server copy exists regardless.
+ */
+export const linkServerDocument = async (
+  localId: string,
+  jobId: string,
+  docName: string,
+  orgId?: string
+): Promise<void> => {
+  try {
+    const serverDoc = await findDocumentByJob(jobId, orgId);
+    if (!serverDoc) return;
+    await store.updateServerLink(localId, serverDoc.id);
+    const name = docName.trim();
+    if (name && name !== serverDoc.name) {
+      // Name-only PATCH — never touch server metadata: the backend replaces
+      // the whole jsonb blob and would destroy jobId/toolType (downloads).
+      await updateServerDocument(serverDoc.id, { name }, orgId);
+    }
+  } catch {
+    // Best-effort by contract.
+  }
+};

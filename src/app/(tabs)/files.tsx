@@ -1,19 +1,29 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
+  Archive,
+  ChevronLeft,
   ChevronRight,
-  FileText,
+  Copy,
+  FolderInput,
   FolderLock,
+  FolderPen,
   FolderPlus,
+  Pencil,
+  Pin,
   RotateCcw,
+  ScanLine,
   Search,
   Share2,
+  SlidersHorizontal,
+  Star,
+  Tag,
   Trash2,
 } from 'lucide-react-native';
 
 import { Screen } from '@/components/ui/Screen';
-import { ActionSheet } from '@/components/ui/ActionSheet';
+import { ActionSheet, type SheetAction } from '@/components/ui/ActionSheet';
 import { StatusBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { confirm } from '@/components/ui/ConfirmSheet';
@@ -25,12 +35,38 @@ import { PromptModal } from '@/components/ui/PromptModal';
 import { Segmented } from '@/components/ui/Segmented';
 import { ListSkeleton } from '@/components/ui/Skeleton';
 import { Text } from '@/components/ui/Typography';
+import { DocumentRow } from '@/components/library/DocumentRow';
+import { FolderRow } from '@/components/library/FolderRow';
+import { FolderPickerSheet } from '@/components/library/FolderPickerSheet';
+import { SortFilterSheet } from '@/components/library/SortFilterSheet';
+import { TagsEditorSheet } from '@/components/library/TagsEditorSheet';
+import {
+  DEFAULT_FILTERS,
+  countActiveFilters,
+  filtersToQuery,
+  type LibraryFilters,
+} from '@/components/library/filterModel';
 import { ApiDocument, useDocumentMutations, useDocuments, useFolders } from '@/hooks/useDocuments';
+import { useLibraryMutations, useLocalFolders, useLocalLibrary, useLocalTags } from '@/hooks/useLibrary';
+import { folderPath } from '@/lib/library/queryBuilder';
+import type { LocalDocument, LocalFolder } from '@/lib/library/types';
 import { useActiveOrg } from '@/context/ActiveOrgContext';
 import { useAuth } from '@/auth/authContext';
 import { toast } from '@/lib/toast';
 import { useColors } from '@/theme/colors';
 import { formatBytes, formatRelative } from '@/lib/format';
+
+/**
+ * Files — three views:
+ * - "On device": the local-first library (source of truth for organization —
+ *   folders, tags, favorites, pin, archive, sort, filters). Fully functional
+ *   for guests and offline.
+ * - "Cloud": the server library (account-gated by the backend; guests see
+ *   the sign-in invitation here and ONLY here).
+ * - "Trash": local trash, plus a cloud sub-view for signed-in users.
+ */
+
+type FilesView = 'device' | 'cloud' | 'trash';
 
 export default function FilesScreen() {
   const router = useRouter();
@@ -38,40 +74,180 @@ export default function FilesScreen() {
   const { isAuthenticated } = useAuth();
   const { activeOrgId } = useActiveOrg();
   const { q: qParam } = useLocalSearchParams<{ q?: string }>();
-  const [view, setView] = useState<'library' | 'trash'>('library');
-  const [q, setQ] = useState('');
-  const [folderId, setFolderId] = useState<string | undefined>(undefined);
-  const [showFolderPrompt, setShowFolderPrompt] = useState(false);
-  const [trashActionsFor, setTrashActionsFor] = useState<ApiDocument | null>(null);
 
-  // Home's search hands off here via ?q=. Deferred a tick: a sync setState
-  // inside the effect body would cascade a render.
+  const [view, setView] = useState<FilesView>('device');
+  const [q, setQ] = useState('');
+
+  // ── Device state ──────────────────────────────────────────────────────────
+  const [folderId, setFolderId] = useState<string | 'root'>('root');
+  const [filters, setFilters] = useState<LibraryFilters>(DEFAULT_FILTERS);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [docActionsFor, setDocActionsFor] = useState<LocalDocument | null>(null);
+  const [folderActionsFor, setFolderActionsFor] = useState<LocalFolder | null>(null);
+  const [renameDoc, setRenameDoc] = useState<LocalDocument | null>(null);
+  const [moveDoc, setMoveDoc] = useState<LocalDocument | null>(null);
+  const [tagsDocId, setTagsDocId] = useState<string | null>(null);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [renameFolder, setRenameFolder] = useState<LocalFolder | null>(null);
+
+  // ── Cloud state ───────────────────────────────────────────────────────────
+  const [cloudFolderId, setCloudFolderId] = useState<string | undefined>(undefined);
+  const [cloudFolderPrompt, setCloudFolderPrompt] = useState(false);
+  const [cloudTrashActionsFor, setCloudTrashActionsFor] = useState<ApiDocument | null>(null);
+
+  // ── Trash state ───────────────────────────────────────────────────────────
+  const [trashScope, setTrashScope] = useState<'device' | 'cloud'>('device');
+  const [trashActionsFor, setTrashActionsFor] = useState<LocalDocument | null>(null);
+
+  // Home's search hands off here via ?q= — device view is the search target.
   useEffect(() => {
     if (typeof qParam !== 'string' || qParam.length === 0) return;
-    const t = setTimeout(() => setQ(qParam), 0);
+    const t = setTimeout(() => {
+      setQ(qParam);
+      setView('device');
+    }, 0);
     return () => clearTimeout(t);
   }, [qParam]);
 
+  const searching = q.trim().length > 0;
+
+  const deviceQuery = useMemo(
+    () =>
+      filtersToQuery(filters, {
+        q: searching ? q.trim() : undefined,
+        // Search is library-wide: folder scope drops while a query is active.
+        folderId: searching ? undefined : folderId,
+        trashed: false,
+      }),
+    [filters, q, searching, folderId]
+  );
+  const deviceDocs = useLocalLibrary(deviceQuery, view === 'device');
+  const localFolders = useLocalFolders();
+  const localTags = useLocalTags();
+  const libMut = useLibraryMutations();
+
+  const localTrash = useLocalLibrary({ trashed: true }, view === 'trash' && trashScope === 'device');
+
   const orgId = activeOrgId ?? undefined;
-  const docs = useDocuments({ q: q || undefined, trashed: view === 'trash', folderId, orgId }, isAuthenticated);
-  const folders = useFolders(orgId, isAuthenticated);
-  const mut = useDocumentMutations(orgId);
+  const cloudEnabled = isAuthenticated && ((view === 'cloud') || (view === 'trash' && trashScope === 'cloud'));
+  const cloudDocs = useDocuments(
+    {
+      q: q || undefined,
+      trashed: view === 'trash',
+      folderId: view === 'cloud' ? cloudFolderId : undefined,
+      orgId,
+    },
+    cloudEnabled
+  );
+  const cloudFolders = useFolders(orgId, isAuthenticated && view === 'cloud');
+  const cloudMut = useDocumentMutations(orgId);
 
-  // Guest state — the library needs an account (backend gates it).
-  if (!isAuthenticated) {
-    return (
-      <Screen edges={['top']} className="justify-center">
-        <EmptyState
-          icon={FolderLock}
-          title="Sign in to save your files"
-          subtitle="Guests can use every tool for free — sign in to keep a searchable library of your processed documents, folders, and exports."
-          action={<Button title="Sign in" variant="gradient" onPress={() => router.push('/(auth)/sign-in')} />}
-        />
-      </Screen>
-    );
-  }
+  // ── Device helpers ────────────────────────────────────────────────────────
 
-  const purgeWithConfirm = async (doc: ApiDocument) => {
+  const allFolders = useMemo(() => localFolders.data ?? [], [localFolders.data]);
+  const currentFolder = folderId === 'root' ? undefined : allFolders.find((f) => f.id === folderId);
+  const breadcrumb = folderPath(allFolders, folderId === 'root' ? null : folderId);
+
+  const childFolders = useMemo(() => {
+    if (searching) {
+      const needle = q.trim().toLowerCase();
+      return allFolders.filter((f) => f.name.toLowerCase().includes(needle));
+    }
+    return allFolders
+      .filter((f) => f.parentId === (folderId === 'root' ? null : folderId))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [allFolders, folderId, q, searching]);
+
+  const activeFilterCount = countActiveFilters(filters);
+
+  const docSheetActions = (doc: LocalDocument): SheetAction[] => [
+    {
+      label: doc.favorite ? 'Remove from favorites' : 'Add to favorites',
+      icon: Star,
+      onPress: () => libMut.update.mutate({ id: doc.id, patch: { favorite: !doc.favorite } }),
+    },
+    {
+      label: doc.pinned ? 'Unpin' : 'Pin to top',
+      icon: Pin,
+      onPress: () => libMut.update.mutate({ id: doc.id, patch: { pinned: !doc.pinned } }),
+    },
+    { label: 'Rename', icon: Pencil, onPress: () => setRenameDoc(doc) },
+    {
+      label: 'Duplicate',
+      icon: Copy,
+      onPress: () =>
+        libMut.duplicate.mutate(doc.id, {
+          onSuccess: () => toast.success('Duplicated'),
+          onError: () => toast.error("Couldn't duplicate the document"),
+        }),
+    },
+    { label: 'Move to folder', icon: FolderInput, onPress: () => setMoveDoc(doc) },
+    { label: 'Tags', icon: Tag, onPress: () => setTagsDocId(doc.id) },
+    {
+      label: doc.archived ? 'Unarchive' : 'Archive',
+      icon: Archive,
+      onPress: () => {
+        libMut.update.mutate({ id: doc.id, patch: { archived: !doc.archived } });
+        toast.success(doc.archived ? 'Unarchived' : 'Archived');
+      },
+    },
+    {
+      label: 'Move to trash',
+      icon: Trash2,
+      destructive: true,
+      // No confirm: soft delete is restorable from Trash. Confirm stays purge-only.
+      onPress: () =>
+        libMut.trash.mutate(doc.id, { onSuccess: () => toast.success('Moved to trash') }),
+    },
+  ];
+
+  const folderSheetActions = (folder: LocalFolder): SheetAction[] => [
+    {
+      label: 'New subfolder',
+      icon: FolderPlus,
+      onPress: () => {
+        setFolderId(folder.id);
+        setNewFolderOpen(true);
+      },
+    },
+    { label: 'Rename', icon: FolderPen, onPress: () => setRenameFolder(folder) },
+    {
+      label: 'Delete folder',
+      icon: Trash2,
+      destructive: true,
+      onPress: () =>
+        void confirm({
+          title: `Delete "${folder.name}"?`,
+          message: 'Folders inside will also be deleted. Documents move out — nothing is deleted.',
+          confirmLabel: 'Delete folder',
+          destructive: true,
+        }).then((ok) => {
+          if (ok) {
+            libMut.deleteFolder.mutate(folder.id, {
+              onSuccess: () => toast.success('Folder deleted'),
+            });
+            if (folderId === folder.id) setFolderId(folder.parentId ?? 'root');
+          }
+        }),
+    },
+  ];
+
+  const purgeLocal = async (doc: LocalDocument) => {
+    const ok = await confirm({
+      title: 'Delete permanently?',
+      message: 'The file is removed from this device. This cannot be undone.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    });
+    if (ok) {
+      libMut.purge.mutate(doc.id, {
+        onSuccess: () => toast.success('Deleted permanently'),
+        onError: () => toast.error("Couldn't delete the document"),
+      });
+    }
+  };
+
+  const purgeCloud = async (doc: ApiDocument) => {
     const ok = await confirm({
       title: 'Delete permanently?',
       message: 'This cannot be undone.',
@@ -79,38 +255,280 @@ export default function FilesScreen() {
       destructive: true,
     });
     if (ok) {
-      mut.purge.mutate(doc.id, {
+      cloudMut.purge.mutate(doc.id, {
         onSuccess: () => toast.success('Deleted permanently'),
         onError: () => toast.error("Couldn't delete the document"),
       });
     }
   };
 
-  const renderItem = ({ item }: { item: ApiDocument }) => (
-    <Pressable
-      onPress={() =>
-        view === 'trash'
-          ? setTrashActionsFor(item)
-          : router.push({ pathname: '/document/[id]', params: { id: item.id } })
+  // ── Render pieces ─────────────────────────────────────────────────────────
+
+  const renderDeviceList = () => {
+    if (deviceDocs.isError) {
+      return (
+        <ErrorState
+          title="Couldn't load your library"
+          message="Something went wrong reading this device's storage."
+          onRetry={() => void deviceDocs.refetch()}
+        />
+      );
+    }
+    const docs = deviceDocs.data ?? [];
+    const pinnedDocs = deviceQuery.pinnedFirst ? docs.filter((d) => d.pinned) : [];
+    const restDocs = deviceQuery.pinnedFirst ? docs.filter((d) => !d.pinned) : docs;
+
+    type Row =
+      | { kind: 'header'; key: string; title: string }
+      | { kind: 'folder'; key: string; folder: LocalFolder }
+      | { kind: 'doc'; key: string; doc: LocalDocument };
+    const rows: Row[] = [];
+    if (pinnedDocs.length > 0) {
+      rows.push({ kind: 'header', key: 'h-pinned', title: 'Pinned' });
+      pinnedDocs.forEach((doc) => rows.push({ kind: 'doc', key: doc.id, doc }));
+    }
+    if (childFolders.length > 0) {
+      if (pinnedDocs.length > 0) rows.push({ kind: 'header', key: 'h-folders', title: 'Folders' });
+      childFolders.forEach((folder) => rows.push({ kind: 'folder', key: `f-${folder.id}`, folder }));
+    }
+    restDocs.forEach((doc) => rows.push({ kind: 'doc', key: doc.id, doc }));
+
+    const emptyState = deviceDocs.isLoading ? (
+      <ListSkeleton />
+    ) : searching || activeFilterCount > 0 ? (
+      <EmptyState
+        title="No matches"
+        subtitle="Try a different search or clear filters."
+        action={
+          activeFilterCount > 0 ? (
+            <Button
+              title="Clear filters"
+              variant="outline"
+              onPress={() => {
+                setFilters(DEFAULT_FILTERS);
+                setQ('');
+              }}
+            />
+          ) : undefined
+        }
+      />
+    ) : folderId !== 'root' ? (
+      <EmptyState title="This folder is empty" subtitle="Move documents here from their ⋯ menu." />
+    ) : (
+      <EmptyState
+        icon={ScanLine}
+        title="Nothing on this device yet"
+        subtitle="Scan a document and it saves here — no account needed."
+        action={<Button title="Scan a document" variant="gradient" onPress={() => router.push('/scanner')} />}
+      />
+    );
+
+    return (
+      <FlatList
+        data={rows}
+        keyExtractor={(r) => r.key}
+        renderItem={({ item }) => {
+          if (item.kind === 'header') {
+            return (
+              <Text variant="overline" tone="muted" className="mb-1.5 mt-1">
+                {item.title}
+              </Text>
+            );
+          }
+          if (item.kind === 'folder') {
+            return (
+              <FolderRow
+                name={item.folder.name}
+                onPress={() => {
+                  setQ('');
+                  setFolderId(item.folder.id);
+                }}
+                onOverflow={() => setFolderActionsFor(item.folder)}
+              />
+            );
+          }
+          const doc = item.doc;
+          return (
+            <DocumentRow
+              name={doc.name}
+              meta={`${formatBytes(doc.fileSize)} · ${formatRelative(new Date(doc.createdAt))}`}
+              pinned={doc.pinned}
+              favorite={doc.favorite}
+              archived={doc.archived}
+              onPress={() => router.push({ pathname: '/library/[id]', params: { id: doc.id } })}
+              onToggleFavorite={() =>
+                libMut.update.mutate({ id: doc.id, patch: { favorite: !doc.favorite } })
+              }
+              onOverflow={() => setDocActionsFor(doc)}
+            />
+          );
+        }}
+        contentContainerClassName="px-4 pt-3 pb-24"
+        refreshControl={
+          <RefreshControl refreshing={deviceDocs.isFetching} onRefresh={() => deviceDocs.refetch()} />
+        }
+        ListHeaderComponent={
+          !searching ? (
+            <View className="mb-2 flex-row items-center gap-1">
+              {folderId !== 'root' ? (
+                <IconButton
+                  icon={ChevronLeft}
+                  label="Back to parent folder"
+                  size="sm"
+                  onPress={() => setFolderId(currentFolder?.parentId ?? 'root')}
+                />
+              ) : null}
+              <Text tone="muted" variant="body-sm" className="flex-1" numberOfLines={1}>
+                {breadcrumb.length > 0 ? breadcrumb.join(' / ') : 'On device'}
+              </Text>
+              <IconButton
+                icon={FolderPlus}
+                label="New folder"
+                size="sm"
+                color={colors.primary}
+                onPress={() => setNewFolderOpen(true)}
+              />
+            </View>
+          ) : null
+        }
+        ListEmptyComponent={emptyState}
+      />
+    );
+  };
+
+  const renderCloudList = () => {
+    if (!isAuthenticated) {
+      return (
+        <EmptyState
+          icon={FolderLock}
+          title="Sign in to use your cloud library"
+          subtitle="Your device library works without an account — sign in to keep a copy in the cloud and share it across devices."
+          action={<Button title="Sign in" variant="gradient" onPress={() => router.push('/(auth)/sign-in')} />}
+        />
+      );
+    }
+    if (cloudDocs.isError) {
+      return (
+        <ErrorState
+          title="Couldn't load your files"
+          message="Check your connection and try again."
+          onRetry={() => void cloudDocs.refetch()}
+        />
+      );
+    }
+    return (
+      <FlatList
+        data={cloudDocs.data?.documents ?? []}
+        keyExtractor={(d) => d.id}
+        renderItem={({ item }) => (
+          <DocumentRow
+            name={item.name}
+            meta={`${formatBytes(item.fileSize)} · ${formatRelative(item.uploadedAt ?? item.createdAt)}`}
+            statusBadge={item.status !== 'ready' ? <StatusBadge status={item.status} /> : undefined}
+            onPress={() => router.push({ pathname: '/document/[id]', params: { id: item.id } })}
+            right={<ChevronRight size={18} color={colors.mutedForeground} />}
+          />
+        )}
+        contentContainerClassName="px-4 pt-3 pb-24"
+        refreshControl={
+          <RefreshControl refreshing={cloudDocs.isFetching} onRefresh={() => cloudDocs.refetch()} />
+        }
+        ListHeaderComponent={
+          <View className="mb-2 flex-row flex-wrap items-center gap-2">
+            <Pressable
+              onPress={() => setCloudFolderId(undefined)}
+              className={`rounded-full border px-3 py-1.5 ${!cloudFolderId ? 'border-primary bg-primary' : 'border-border bg-card'}`}>
+              <Text variant="caption" className={`font-medium ${!cloudFolderId ? 'text-primary-foreground' : 'text-foreground'}`}>
+                All
+              </Text>
+            </Pressable>
+            {(cloudFolders.data ?? []).map((f) => (
+              <Pressable
+                key={f.id}
+                onPress={() => setCloudFolderId(f.id)}
+                className={`rounded-full border px-3 py-1.5 ${cloudFolderId === f.id ? 'border-primary bg-primary' : 'border-border bg-card'}`}>
+                <Text variant="caption" className={`font-medium ${cloudFolderId === f.id ? 'text-primary-foreground' : 'text-foreground'}`}>
+                  {f.name}
+                </Text>
+              </Pressable>
+            ))}
+            <Pressable
+              onPress={() => setCloudFolderPrompt(true)}
+              accessibilityRole="button"
+              accessibilityLabel="New cloud folder"
+              className="flex-row items-center rounded-full border border-dashed border-border px-3 py-1.5">
+              <FolderPlus size={13} color={colors.mutedForeground} />
+              <Text variant="caption" tone="muted" className="ml-1">
+                New
+              </Text>
+            </Pressable>
+          </View>
+        }
+        ListEmptyComponent={
+          cloudDocs.isLoading ? (
+            <ListSkeleton />
+          ) : (
+            <EmptyState title="No documents yet" subtitle="Run a tool and your results land here." />
+          )
+        }
+      />
+    );
+  };
+
+  const renderTrashList = () => {
+    if (trashScope === 'cloud') {
+      if (cloudDocs.isError) {
+        return <ErrorState title="Couldn't load cloud trash" onRetry={() => void cloudDocs.refetch()} />;
       }
-      className="mb-2 flex-row items-center rounded-xl border border-border bg-card p-3">
-      <View className="h-10 w-10 items-center justify-center rounded-lg bg-muted">
-        <FileText size={18} color={colors.primary} />
-      </View>
-      <View className="ml-3 flex-1">
-        <Text numberOfLines={1} className="font-medium">
-          {item.name}
-        </Text>
-        <View className="mt-0.5 flex-row items-center gap-1.5">
-          <Text variant="caption" tone="muted">
-            {formatBytes(item.fileSize)} · {formatRelative(item.uploadedAt ?? item.createdAt)}
+      return (
+        <FlatList
+          data={cloudDocs.data?.documents ?? []}
+          keyExtractor={(d) => d.id}
+          renderItem={({ item }) => (
+            <DocumentRow
+              name={item.name}
+              meta={formatBytes(item.fileSize)}
+              onPress={() => setCloudTrashActionsFor(item)}
+              right={<ChevronRight size={18} color={colors.mutedForeground} />}
+            />
+          )}
+          contentContainerClassName="px-4 pt-3 pb-24"
+          refreshControl={
+            <RefreshControl refreshing={cloudDocs.isFetching} onRefresh={() => cloudDocs.refetch()} />
+          }
+          ListEmptyComponent={cloudDocs.isLoading ? <ListSkeleton /> : <EmptyState title="Cloud trash is empty" />}
+        />
+      );
+    }
+    return (
+      <FlatList
+        data={localTrash.data ?? []}
+        keyExtractor={(d) => d.id}
+        renderItem={({ item }) => (
+          <DocumentRow
+            name={item.name}
+            meta={formatBytes(item.fileSize)}
+            onPress={() => setTrashActionsFor(item)}
+            right={
+              <Text variant="caption" tone="muted">
+                Deleted {item.trashedAt ? formatRelative(new Date(item.trashedAt)) : ''}
+              </Text>
+            }
+          />
+        )}
+        contentContainerClassName="px-4 pt-3 pb-24"
+        refreshControl={
+          <RefreshControl refreshing={localTrash.isFetching} onRefresh={() => localTrash.refetch()} />
+        }
+        ListHeaderComponent={
+          <Text variant="caption" tone="muted" className="mb-2">
+            Items in trash are deleted from this device after 30 days.
           </Text>
-          {item.status !== 'ready' ? <StatusBadge status={item.status} /> : null}
-        </View>
-      </View>
-      <ChevronRight size={18} color={colors.mutedForeground} />
-    </Pressable>
-  );
+        }
+        ListEmptyComponent={localTrash.isLoading ? <ListSkeleton /> : <EmptyState title="Trash is empty" />}
+      />
+    );
+  };
 
   return (
     <Screen edges={['top']}>
@@ -128,97 +546,85 @@ export default function FilesScreen() {
           }
           className="mb-3"
         />
-        <View className="mb-3 flex-row items-center rounded-xl border border-border bg-card px-3">
-          <Search size={18} color={colors.mutedForeground} />
-          <TextInput
-            value={q}
-            onChangeText={setQ}
-            placeholder="Search documents"
-            placeholderTextColor={colors.mutedForeground}
-            className="ml-2 h-10 flex-1 text-base text-foreground"
-            autoCapitalize="none"
-          />
+        <View className="mb-3 flex-row items-center gap-2">
+          <View className="flex-1 flex-row items-center rounded-xl border border-border bg-card px-3">
+            <Search size={18} color={colors.mutedForeground} />
+            <TextInput
+              value={q}
+              onChangeText={setQ}
+              placeholder={view === 'cloud' ? 'Search cloud documents' : 'Search this device'}
+              placeholderTextColor={colors.mutedForeground}
+              className="ml-2 h-10 flex-1 text-base text-foreground"
+              autoCapitalize="none"
+            />
+          </View>
+          {view === 'device' ? (
+            <View>
+              <IconButton
+                icon={SlidersHorizontal}
+                label="Sort and filters"
+                variant="outline"
+                color={activeFilterCount > 0 ? colors.primary : undefined}
+                onPress={() => setFilterOpen(true)}
+              />
+              {activeFilterCount > 0 ? (
+                <View className="absolute -right-1 -top-1 h-4 w-4 items-center justify-center rounded-full bg-primary">
+                  <Text variant="caption" className="font-bold text-primary-foreground">
+                    {activeFilterCount}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          ) : null}
         </View>
 
         <Segmented
           value={view}
           onChange={setView}
           options={[
-            { label: 'Library', value: 'library' },
+            { label: 'On device', value: 'device' },
+            { label: 'Cloud', value: 'cloud' },
             { label: 'Trash', value: 'trash' },
           ]}
         />
 
-        {view === 'library' && (
-          <View className="mt-3 flex-row flex-wrap items-center gap-2">
-            <Pressable
-              onPress={() => setFolderId(undefined)}
-              className={`rounded-full border px-3 py-1.5 ${!folderId ? 'border-primary bg-primary' : 'border-border bg-card'}`}>
-              <Text variant="caption" className={`font-medium ${!folderId ? 'text-primary-foreground' : 'text-foreground'}`}>
-                All
-              </Text>
-            </Pressable>
-            {(folders.data ?? []).map((f) => (
-              <Pressable
-                key={f.id}
-                onPress={() => setFolderId(f.id)}
-                className={`rounded-full border px-3 py-1.5 ${folderId === f.id ? 'border-primary bg-primary' : 'border-border bg-card'}`}>
-                <Text variant="caption" className={`font-medium ${folderId === f.id ? 'text-primary-foreground' : 'text-foreground'}`}>
-                  {f.name}
-                </Text>
-              </Pressable>
-            ))}
-            <Pressable
-              onPress={() => setShowFolderPrompt(true)}
-              accessibilityRole="button"
-              accessibilityLabel="New folder"
-              className="flex-row items-center rounded-full border border-dashed border-border px-3 py-1.5">
-              <FolderPlus size={13} color={colors.mutedForeground} />
-              <Text variant="caption" tone="muted" className="ml-1">
-                New
-              </Text>
-            </Pressable>
+        {view === 'trash' && isAuthenticated ? (
+          <View className="mt-3">
+            <Segmented
+              value={trashScope}
+              onChange={setTrashScope}
+              options={[
+                { label: 'This device', value: 'device' },
+                { label: 'Cloud', value: 'cloud' },
+              ]}
+            />
           </View>
-        )}
+        ) : null}
       </View>
 
-      {docs.isError ? (
-        <ErrorState
-          title="Couldn't load your files"
-          message="Check your connection and try again."
-          onRetry={() => void docs.refetch()}
-        />
-      ) : (
-        <FlatList
-          data={docs.data?.documents ?? []}
-          keyExtractor={(d) => d.id}
-          renderItem={renderItem}
-          contentContainerClassName="px-4 pt-3 pb-24"
-          refreshControl={<RefreshControl refreshing={docs.isFetching} onRefresh={() => docs.refetch()} />}
-          ListEmptyComponent={
-            docs.isLoading ? (
-              <ListSkeleton />
-            ) : (
-              <EmptyState
-                title={view === 'trash' ? 'Trash is empty' : 'No documents yet'}
-                subtitle={view === 'trash' ? undefined : 'Run a tool and your results land here.'}
-              />
-            )
-          }
-        />
-      )}
+      {view === 'device' ? renderDeviceList() : view === 'cloud' ? renderCloudList() : renderTrashList()}
 
-      <PromptModal
-        visible={showFolderPrompt}
-        title="New folder"
-        placeholder="Folder name"
-        onCancel={() => setShowFolderPrompt(false)}
-        onConfirm={(name) => {
-          setShowFolderPrompt(false);
-          mut.addFolder.mutate(name, {
-            onError: () => toast.error("Couldn't create the folder"),
-          });
-        }}
+      {/* ── Sheets & prompts (device) ── */}
+      <SortFilterSheet
+        visible={filterOpen}
+        onClose={() => setFilterOpen(false)}
+        value={filters}
+        onApply={setFilters}
+        tags={localTags.data ?? []}
+      />
+
+      <ActionSheet
+        visible={docActionsFor !== null}
+        onClose={() => setDocActionsFor(null)}
+        title={docActionsFor?.name}
+        actions={docActionsFor ? docSheetActions(docActionsFor) : []}
+      />
+
+      <ActionSheet
+        visible={folderActionsFor !== null}
+        onClose={() => setFolderActionsFor(null)}
+        title={folderActionsFor?.name}
+        actions={folderActionsFor ? folderSheetActions(folderActionsFor) : []}
       />
 
       <ActionSheet
@@ -232,7 +638,33 @@ export default function FilesScreen() {
                   label: 'Restore',
                   icon: RotateCcw,
                   onPress: () =>
-                    mut.restore.mutate(trashActionsFor.id, {
+                    libMut.restore.mutate(trashActionsFor.id, {
+                      onSuccess: () => toast.success('Restored'),
+                    }),
+                },
+                {
+                  label: 'Delete permanently',
+                  icon: Trash2,
+                  destructive: true,
+                  onPress: () => void purgeLocal(trashActionsFor),
+                },
+              ]
+            : []
+        }
+      />
+
+      <ActionSheet
+        visible={cloudTrashActionsFor !== null}
+        onClose={() => setCloudTrashActionsFor(null)}
+        title={cloudTrashActionsFor?.name}
+        actions={
+          cloudTrashActionsFor
+            ? [
+                {
+                  label: 'Restore',
+                  icon: RotateCcw,
+                  onPress: () =>
+                    cloudMut.restore.mutate(cloudTrashActionsFor.id, {
                       onSuccess: () => toast.success('Restored'),
                       onError: () => toast.error("Couldn't restore the document"),
                     }),
@@ -241,12 +673,91 @@ export default function FilesScreen() {
                   label: 'Delete permanently',
                   icon: Trash2,
                   destructive: true,
-                  onPress: () => void purgeWithConfirm(trashActionsFor),
+                  onPress: () => void purgeCloud(cloudTrashActionsFor),
                 },
               ]
             : []
         }
       />
+
+      <PromptModal
+        visible={newFolderOpen}
+        title="New folder"
+        placeholder="Folder name"
+        onCancel={() => setNewFolderOpen(false)}
+        onConfirm={(name) => {
+          setNewFolderOpen(false);
+          libMut.createFolder.mutate(
+            { name, parentId: folderId === 'root' ? null : folderId },
+            { onError: () => toast.error("Couldn't create the folder") }
+          );
+        }}
+      />
+
+      <PromptModal
+        visible={renameFolder !== null}
+        title="Rename folder"
+        initialValue={renameFolder?.name}
+        confirmLabel="Rename"
+        onCancel={() => setRenameFolder(null)}
+        onConfirm={(name) => {
+          const target = renameFolder;
+          setRenameFolder(null);
+          if (target && name && name !== target.name) {
+            libMut.renameFolder.mutate({ id: target.id, name });
+          }
+        }}
+      />
+
+      <PromptModal
+        visible={renameDoc !== null}
+        title="Rename document"
+        initialValue={renameDoc?.name}
+        confirmLabel="Rename"
+        onCancel={() => setRenameDoc(null)}
+        onConfirm={(name) => {
+          const target = renameDoc;
+          setRenameDoc(null);
+          if (target && name && name !== target.name) {
+            libMut.update.mutate({ id: target.id, patch: { name } });
+          }
+        }}
+      />
+
+      <PromptModal
+        visible={cloudFolderPrompt}
+        title="New folder"
+        placeholder="Folder name"
+        onCancel={() => setCloudFolderPrompt(false)}
+        onConfirm={(name) => {
+          setCloudFolderPrompt(false);
+          cloudMut.addFolder.mutate(name, {
+            onError: () => toast.error("Couldn't create the folder"),
+          });
+        }}
+      />
+
+      {moveDoc ? (
+        <FolderPickerSheet
+          visible
+          onClose={() => setMoveDoc(null)}
+          currentFolderId={moveDoc.folderId}
+          onSelect={(target) => {
+            const doc = moveDoc;
+            setMoveDoc(null);
+            if (doc && target !== doc.folderId) {
+              libMut.update.mutate(
+                { id: doc.id, patch: { folderId: target } },
+                { onSuccess: () => toast.success('Moved') }
+              );
+            }
+          }}
+        />
+      ) : null}
+
+      {tagsDocId ? (
+        <TagsEditorSheet visible onClose={() => setTagsDocId(null)} documentId={tagsDocId} />
+      ) : null}
     </Screen>
   );
 }

@@ -1,0 +1,66 @@
+/**
+ * Versioned schema for the local library database. MIGRATIONS[i] upgrades
+ * PRAGMA user_version from i to i+1; the runner in db.ts applies each in an
+ * exclusive transaction. NEVER edit a shipped migration — append a new one.
+ *
+ * Conventions: TEXT ids (see ids.ts), INTEGER ms timestamps, 0/1 booleans,
+ * file_path relative to the library dir.
+ */
+
+export const MIGRATIONS: string[] = [
+  // v0 → v1: initial schema.
+  `
+  CREATE TABLE folders (
+    id         TEXT PRIMARY KEY,
+    parent_id  TEXT REFERENCES folders(id) ON DELETE CASCADE,
+    name       TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_folders_parent ON folders(parent_id);
+
+  CREATE TABLE documents (
+    id             TEXT PRIMARY KEY,
+    name           TEXT NOT NULL,
+    file_type      TEXT NOT NULL,
+    mime_type      TEXT,
+    file_size      INTEGER NOT NULL DEFAULT 0,
+    file_path      TEXT NOT NULL,
+    thumbnail_path TEXT,
+    page_count     INTEGER,
+    server_id      TEXT UNIQUE,
+    job_id         TEXT,
+    org_id         TEXT,
+    source         TEXT NOT NULL CHECK (source IN ('scan','import','cloud-download')),
+    folder_id      TEXT REFERENCES folders(id) ON DELETE SET NULL,
+    favorite       INTEGER NOT NULL DEFAULT 0,
+    pinned         INTEGER NOT NULL DEFAULT 0,
+    archived       INTEGER NOT NULL DEFAULT 0,
+    trashed_at     INTEGER,
+    last_opened_at INTEGER,
+    created_at     INTEGER NOT NULL,
+    updated_at     INTEGER NOT NULL
+  );
+  CREATE INDEX idx_documents_live    ON documents(folder_id, archived) WHERE trashed_at IS NULL;
+  CREATE INDEX idx_documents_trash   ON documents(trashed_at) WHERE trashed_at IS NOT NULL;
+  CREATE INDEX idx_documents_name    ON documents(name COLLATE NOCASE);
+  CREATE INDEX idx_documents_created ON documents(created_at DESC);
+  CREATE INDEX idx_documents_opened  ON documents(last_opened_at DESC) WHERE last_opened_at IS NOT NULL;
+
+  CREATE TABLE tags (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL COLLATE NOCASE UNIQUE,
+    color      TEXT,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE document_tags (
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    tag_id      TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    PRIMARY KEY (document_id, tag_id)
+  );
+  CREATE INDEX idx_document_tags_tag ON document_tags(tag_id);
+  `,
+];
+
+export const LATEST_VERSION = MIGRATIONS.length;

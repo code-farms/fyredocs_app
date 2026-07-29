@@ -17,7 +17,7 @@ import { ScanPage, useScanSession } from '@/context/ScanSessionContext';
 import { ScanToPdfOptions } from '@/types';
 import { useAuth } from '@/auth/authContext';
 import { useActiveOrg } from '@/context/ActiveOrgContext';
-import { findDocumentByJob, updateDocument } from '@/api/documentsApi';
+import { linkServerDocument, saveScanToLibrary } from '@/lib/library/importers';
 import { skiaAvailable } from '@/lib/scanner/enhanceEngine';
 import { FILTER_LABELS, isNeutralEnhancement } from '@/lib/scanner/filters';
 import { DOC_SIZE_LABELS, DocSize, fullImageQuad, insetQuad } from '@/lib/scanner/quad';
@@ -148,42 +148,41 @@ export default function ReviewScreen() {
   };
 
   /**
-   * "Save to library": the document already materializes server-side from
-   * the completed job (document-service consumes the job event and stamps
-   * metadata.jobId) — saving means finding that document, giving it the
-   * user's name, and landing on it. Materialization is async, so a miss
-   * inside the retry window is not an error: the scan still files itself.
-   * NOTE: Phase 3 (local-first library) replaces this body with a local
-   * store write; docName already feeds it.
+   * "Save": writes the finished PDF's bytes to THIS DEVICE (guests included)
+   * — the local library is primary and works offline afterwards. Bytes land
+   * in the persistent library dir BEFORE the scan session's cache files are
+   * cleared. For signed-in users the server copy still materializes from the
+   * job event; a background task links it to the local row (best-effort).
+   *
+   * Failure: no local row is ever created without bytes. Guests keep the
+   * Save button to retry (the job download URL stays valid until the result
+   * expires); signed-in users fall back to the cloud copy.
    */
   const saveToLibrary = async () => {
     const currentJob = job.job;
-    if (!currentJob) return;
+    const result = currentJob?.result;
+    if (!currentJob || !result) return;
     setSaving(true);
     const orgId = activeOrgId ?? undefined;
     try {
-      const doc = await findDocumentByJob(currentJob.id, orgId);
-      if (!doc) {
-        toast.info('Your scan is being filed — it will appear in Files shortly.');
-        finish();
-        return;
+      const doc = await saveScanToLibrary(result, docName, { jobId: currentJob.id, orgId });
+      if (isAuthenticated) {
+        void linkServerDocument(doc.id, currentJob.id, docName, orgId);
       }
-      const name = docName.trim();
-      if (name && name !== doc.name) {
-        await updateDocument(doc.id, { name }, orgId);
-      }
-      void queryClient.invalidateQueries({ queryKey: ['documents'] });
+      void queryClient.invalidateQueries({ queryKey: ['library'] });
       clear();
       job.resetJob();
-      // Unwind the scanner stack first, then open the document. If this
-      // sequencing races on some router versions, replace with a single
-      // router.replace('/document/…') — flagged in the plan.
-      router.dismissAll();
-      router.back();
-      router.push({ pathname: '/document/[id]', params: { id: doc.id } });
+      // Single replace out of the nested scanner stack — the multi-step
+      // dismissAll/back/push unwind was flagged as racy.
+      router.replace({ pathname: '/library/[id]', params: { id: doc.id } });
     } catch {
-      toast.error("Couldn't reach your library — the scan will still appear in Files.");
-      finish();
+      if (isAuthenticated) {
+        toast.error("Couldn't save to this device — your scan will still appear in Files › Cloud.");
+        finish();
+      } else {
+        // Guest: keep the screen so Save can be retried before the job expires.
+        toast.error("Couldn't save — check your connection and try again.");
+      }
     } finally {
       setSaving(false);
     }
@@ -407,35 +406,26 @@ export default function ReviewScreen() {
               {job.job.result.fileName}
               {job.job.result.fileSize ? ` · ${formatBytes(job.job.result.fileSize)}` : ''}
             </Text>
-            {isAuthenticated ? (
-              <View className="mt-6 w-full gap-3">
-                <Button
-                  title={saving ? 'Saving…' : 'Save to library'}
-                  variant="gradient"
-                  loading={saving}
-                  onPress={() => void saveToLibrary()}
-                />
-                <Button
-                  title={downloading ? 'Preparing…' : 'Share'}
-                  variant="outline"
-                  loading={downloading}
-                  onPress={() => void onDownload()}
-                />
-                <Button title="Done" variant="ghost" onPress={finish} />
-              </View>
-            ) : (
-              <View className="mt-6 w-full gap-3">
-                <Button
-                  title={downloading ? 'Preparing…' : 'Download / Share'}
-                  loading={downloading}
-                  onPress={() => void onDownload()}
-                />
-                <Button title="Done" variant="outline" onPress={finish} />
-                <Text variant="caption" tone="muted" className="text-center">
-                  Sign in to keep scans in your library.
-                </Text>
-              </View>
-            )}
+            <View className="mt-6 w-full gap-3">
+              <Button
+                title={saving ? 'Saving…' : isAuthenticated ? 'Save to library' : 'Save on this device'}
+                variant="gradient"
+                loading={saving}
+                onPress={() => void saveToLibrary()}
+              />
+              <Button
+                title={downloading ? 'Preparing…' : 'Share'}
+                variant="outline"
+                loading={downloading}
+                onPress={() => void onDownload()}
+              />
+              <Button title="Done" variant="ghost" onPress={finish} />
+              <Text variant="caption" tone="muted" className="text-center">
+                {isAuthenticated
+                  ? 'Saved on this device · also in your cloud library'
+                  : 'Saves to this device — no account needed.'}
+              </Text>
+            </View>
           </View>
         )}
       </ScrollView>

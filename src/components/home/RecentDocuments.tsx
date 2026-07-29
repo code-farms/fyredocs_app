@@ -2,47 +2,25 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { FileText } from 'lucide-react-native';
 
-import { useAuth } from '@/auth/authContext';
-import { useActiveOrg } from '@/context/ActiveOrgContext';
-import { useDocuments } from '@/hooks/useDocuments';
+import { useRecentDocuments } from '@/hooks/useLibrary';
 import { formatRelative } from '@/lib/format';
 import { useColors } from '@/theme/colors';
-import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Heading, Text } from '@/components/ui/Typography';
 
 /**
- * Recent documents strip for the workspace Home. NOTE: Phase 3 re-points
- * this at the local-first library (and adds favorites/pins); guests then see
- * their on-device scans here instead of a sign-in card.
+ * Recent documents strip on the workspace Home — reads the LOCAL library
+ * (opened-or-created, newest first), so it works for guests and offline.
+ * Cloud-only documents live in Files › Cloud; anything saved or downloaded
+ * to the device shows up here.
  */
 export const RecentDocuments = () => {
   const router = useRouter();
   const colors = useColors();
-  const { isAuthenticated } = useAuth();
-  const { activeOrgId } = useActiveOrg();
+  const docs = useRecentDocuments(10);
 
-  const docs = useDocuments({ limit: 10, orgId: activeOrgId ?? undefined }, isAuthenticated);
-
-  if (!isAuthenticated) {
-    return (
-      <Card className="flex-row items-center justify-between gap-3">
-        <Text tone="muted" className="flex-1">
-          Sign in to keep your scans and results in one place.
-        </Text>
-        <Button
-          title="Sign in"
-          size="sm"
-          variant="outline"
-          fullWidth={false}
-          onPress={() => router.push('/(auth)/sign-in')}
-        />
-      </Card>
-    );
-  }
-
-  const documents = docs.data?.documents ?? [];
+  const documents = docs.data ?? [];
 
   return (
     <View>
@@ -68,7 +46,7 @@ export const RecentDocuments = () => {
           {documents.map((doc) => (
             <Pressable
               key={doc.id}
-              onPress={() => router.push({ pathname: '/document/[id]', params: { id: doc.id } })}
+              onPress={() => router.push({ pathname: '/library/[id]', params: { id: doc.id } })}
               className="w-32 rounded-2xl border border-border bg-card p-3 active:opacity-70">
               <View className="h-14 w-14 items-center justify-center rounded-xl bg-muted">
                 <FileText size={24} color={colors.primary} />
@@ -77,7 +55,7 @@ export const RecentDocuments = () => {
                 {doc.name}
               </Text>
               <Text variant="caption" tone="muted" numberOfLines={1}>
-                {formatRelative(doc.uploadedAt ?? doc.createdAt)}
+                {formatRelative(new Date(doc.lastOpenedAt ?? doc.createdAt))}
               </Text>
             </Pressable>
           ))}

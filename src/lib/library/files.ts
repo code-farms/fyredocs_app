@@ -1,0 +1,114 @@
+/**
+ * File management for the local library — the ONLY library file importing
+ * expo-file-system. Bytes live under Paths.document/library (persistent,
+ * survives OS cache pressure — unlike the cache dir where scans/downloads
+ * are born); the database stores paths RELATIVE to that root because the
+ * app container path changes on every install/update.
+ *
+ * Network downloads deliberately stay on the LEGACY downloadAsync: the job
+ * download route 302s to a presigned URL and relies on the native cookie
+ * jar, which the legacy API is proven to carry. The modern File/Directory
+ * API handles all local filesystem operations.
+ */
+
+import { Directory, File, Paths } from 'expo-file-system';
+import * as LegacyFileSystem from 'expo-file-system/legacy';
+
+const LIBRARY_ROOT = 'library';
+const DOCS_DIR = 'docs';
+
+let ensured = false;
+
+/** The persistent library root; created (with intermediates) on first use. */
+export const libraryDir = (): Directory => {
+  const dir = new Directory(Paths.document, LIBRARY_ROOT, DOCS_DIR);
+  if (!ensured) {
+    dir.create({ intermediates: true, idempotent: true });
+    ensured = true;
+  }
+  return dir;
+};
+
+/** Relative library path for a document's bytes. */
+export const docRelPath = (docId: string, fileType: string): string =>
+  `${DOCS_DIR}/${docId}.${fileType}`;
+
+/** Resolves a DB-stored relative path to an absolute file:// URI. */
+export const toAbsoluteUri = (relPath: string): string => {
+  libraryDir(); // ensure the tree exists before anyone dereferences into it
+  return new File(Paths.document, LIBRARY_ROOT, ...relPath.split('/')).uri;
+};
+
+const fileFor = (relPath: string): File => {
+  libraryDir();
+  return new File(Paths.document, LIBRARY_ROOT, ...relPath.split('/'));
+};
+
+/**
+ * Downloads a job/document URL into the library. Two stages by design:
+ * legacy downloadAsync (cookie jar) into cache, then a modern move into the
+ * persistent tree — the row is only inserted after this returns, so the DB
+ * never references bytes that aren't safely landed.
+ */
+export const downloadToLibrary = async (url: string, relPath: string): Promise<number> => {
+  const temp = `${LegacyFileSystem.cacheDirectory}libdl_${Date.now()}`;
+  const { uri, status } = await LegacyFileSystem.downloadAsync(url, temp);
+  if (status < 200 || status >= 400) {
+    await LegacyFileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    throw new Error(`Download failed (HTTP ${status})`);
+  }
+  const dest = fileFor(relPath);
+  await new File(uri).move(dest, { overwrite: true });
+  return dest.size ?? 0;
+};
+
+/** Copies an existing local file (cache capture, picked file) into the library. */
+export const copyIntoLibrary = async (srcUri: string, relPath: string): Promise<number> => {
+  const dest = fileFor(relPath);
+  await new File(srcUri).copy(dest, { overwrite: true });
+  return dest.size ?? 0;
+};
+
+/** Copies bytes between two library paths (duplicate). */
+export const copyWithinLibrary = async (srcRel: string, destRel: string): Promise<number> => {
+  const dest = fileFor(destRel);
+  await fileFor(srcRel).copy(dest, { overwrite: true });
+  return dest.size ?? 0;
+};
+
+/** Best-effort delete; a missing file is not an error (purge is idempotent). */
+export const deleteLibraryFile = (relPath: string): void => {
+  try {
+    const file = fileFor(relPath);
+    if (file.exists) file.delete();
+  } catch {
+    // Orphaned bytes are reclaimed by sweepOrphans; never fail a purge over this.
+  }
+};
+
+/**
+ * Deletes files in the docs dir that no database row references — the
+ * cleanup half of the "DB is truth" ordering (writes land bytes first, so a
+ * crash between file-write and row-insert leaves a harmless orphan).
+ */
+export const sweepOrphans = (referencedRelPaths: Set<string>): number => {
+  let removed = 0;
+  try {
+    for (const entry of libraryDir().list()) {
+      if (entry instanceof File) {
+        const rel = `${DOCS_DIR}/${entry.name}`;
+        if (!referencedRelPaths.has(rel)) {
+          try {
+            entry.delete();
+            removed += 1;
+          } catch {
+            // Locked/odd file — skip; next sweep retries.
+          }
+        }
+      }
+    }
+  } catch {
+    // Directory unreadable — nothing to sweep.
+  }
+  return removed;
+};

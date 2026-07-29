@@ -1,0 +1,379 @@
+/**
+ * The local library store — typed API over queryBuilder (pure SQL) + db
+ * (SQLite adapter) + files (bytes). This is the SOURCE OF TRUTH for all
+ * organization state; nothing here talks to the network.
+ *
+ * Write ordering ("DB is truth"): creates land bytes BEFORE inserting the
+ * row; purges delete the row BEFORE the file. Rows therefore never point at
+ * missing bytes; the worst crash outcome is an orphan file, which
+ * sweepOrphans reclaims.
+ */
+
+import { getDb, ready } from './db';
+import {
+  copyWithinLibrary,
+  deleteLibraryFile,
+  docRelPath,
+  sweepOrphans,
+} from './files';
+import { duplicateName, newId } from './ids';
+import {
+  buildFolderSubtree,
+  buildListDocuments,
+  buildRecentDocuments,
+  buildUpdateDocument,
+  wouldCreateCycle,
+} from './queryBuilder';
+import {
+  rowToDocument,
+  rowToFolder,
+  rowToTag,
+  type DocumentRow,
+  type FolderRow,
+  type LibraryQuery,
+  type LibraryStats,
+  type LocalDocument,
+  type LocalDocumentPatch,
+  type LocalFolder,
+  type LocalTag,
+  type TagRow,
+} from './types';
+
+// ─── Documents ───────────────────────────────────────────────────────────────
+
+export const listDocuments = async (query: LibraryQuery = {}): Promise<LocalDocument[]> => {
+  await ready();
+  const { sql, params } = buildListDocuments(query);
+  const rows = await getDb().getAllAsync<DocumentRow>(sql, params);
+  return rows.map(rowToDocument);
+};
+
+export const listRecentDocuments = async (limit: number): Promise<LocalDocument[]> => {
+  await ready();
+  const { sql, params } = buildRecentDocuments(limit);
+  const rows = await getDb().getAllAsync<DocumentRow>(sql, params);
+  return rows.map(rowToDocument);
+};
+
+export const getDocument = async (id: string): Promise<LocalDocument | null> => {
+  await ready();
+  const row = await getDb().getFirstAsync<DocumentRow>('SELECT * FROM documents WHERE id = ?', [id]);
+  return row ? rowToDocument(row) : null;
+};
+
+export interface CreateLocalDocumentInput {
+  id: string;
+  name: string;
+  fileType: string;
+  mimeType?: string;
+  fileSize: number;
+  /** Relative path — the caller has already landed the bytes there. */
+  filePath: string;
+  source: LocalDocument['source'];
+  serverId?: string;
+  jobId?: string;
+  orgId?: string;
+  folderId?: string | null;
+}
+
+export const createDocument = async (input: CreateLocalDocumentInput): Promise<LocalDocument> => {
+  await ready();
+  const now = Date.now();
+  await getDb().runAsync(
+    `INSERT INTO documents (id, name, file_type, mime_type, file_size, file_path, server_id, job_id, org_id, source, folder_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      input.id,
+      input.name,
+      input.fileType,
+      input.mimeType ?? null,
+      input.fileSize,
+      input.filePath,
+      input.serverId ?? null,
+      input.jobId ?? null,
+      input.orgId ?? null,
+      input.source,
+      input.folderId ?? null,
+      now,
+      now,
+    ]
+  );
+  return (await getDocument(input.id)) as LocalDocument;
+};
+
+export const updateDocument = async (id: string, patch: LocalDocumentPatch): Promise<void> => {
+  await ready();
+  const built = buildUpdateDocument(id, patch, Date.now());
+  if (built) await getDb().runAsync(built.sql, built.params);
+};
+
+/** Records that the document's bytes/metadata were refreshed from the cloud. */
+export const replaceDocumentBytes = async (
+  id: string,
+  fields: { fileSize: number; mimeType?: string }
+): Promise<void> => {
+  await ready();
+  await getDb().runAsync('UPDATE documents SET file_size = ?, mime_type = ?, updated_at = ? WHERE id = ?', [
+    fields.fileSize,
+    fields.mimeType ?? null,
+    Date.now(),
+    id,
+  ]);
+};
+
+/** Links a local row to its server twin (background, after save). */
+export const updateServerLink = async (id: string, serverId: string): Promise<void> => {
+  await ready();
+  await getDb().runAsync('UPDATE documents SET server_id = ? WHERE id = ?', [serverId, id]);
+};
+
+export const findByServerId = async (serverId: string): Promise<LocalDocument | null> => {
+  await ready();
+  const row = await getDb().getFirstAsync<DocumentRow>('SELECT * FROM documents WHERE server_id = ?', [
+    serverId,
+  ]);
+  return row ? rowToDocument(row) : null;
+};
+
+/**
+ * Duplicates bytes + row + tag attachments. Organization flags (pin,
+ * favorite, archive) and lastOpened deliberately reset; serverId/jobId are
+ * NOT copied — a duplicate's provenance is purely local.
+ */
+export const duplicateDocument = async (id: string): Promise<LocalDocument | null> => {
+  await ready();
+  const source = await getDocument(id);
+  if (!source) return null;
+
+  const siblings = await getDb().getAllAsync<{ name: string }>(
+    'SELECT name FROM documents WHERE trashed_at IS NULL AND (folder_id IS ? OR folder_id = ?)',
+    [source.folderId, source.folderId]
+  );
+  const copyId = newId();
+  const relPath = docRelPath(copyId, source.fileType);
+  const size = await copyWithinLibrary(source.filePath, relPath);
+
+  const now = Date.now();
+  await getDb().runAsync(
+    `INSERT INTO documents (id, name, file_type, mime_type, file_size, file_path, org_id, source, folder_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      copyId,
+      duplicateName(source.name, siblings.map((s) => s.name)),
+      source.fileType,
+      source.mimeType ?? null,
+      size || source.fileSize,
+      relPath,
+      source.orgId ?? null,
+      source.source,
+      source.folderId,
+      now,
+      now,
+    ]
+  );
+  await getDb().runAsync(
+    'INSERT INTO document_tags (document_id, tag_id) SELECT ?, tag_id FROM document_tags WHERE document_id = ?',
+    [copyId, id]
+  );
+  return getDocument(copyId);
+};
+
+export const trashDocument = async (id: string): Promise<void> => {
+  await ready();
+  await getDb().runAsync('UPDATE documents SET trashed_at = ?, updated_at = ? WHERE id = ?', [
+    Date.now(),
+    Date.now(),
+    id,
+  ]);
+};
+
+export const restoreDocument = async (id: string): Promise<void> => {
+  await ready();
+  await getDb().runAsync('UPDATE documents SET trashed_at = NULL, updated_at = ? WHERE id = ?', [
+    Date.now(),
+    id,
+  ]);
+};
+
+/** Permanent delete: row first (truth), then bytes + thumbnail. */
+export const purgeDocument = async (id: string): Promise<void> => {
+  await ready();
+  const doc = await getDocument(id);
+  if (!doc) return;
+  await getDb().runAsync('DELETE FROM documents WHERE id = ?', [id]);
+  deleteLibraryFile(doc.filePath);
+  if (doc.thumbnailPath) deleteLibraryFile(doc.thumbnailPath);
+};
+
+/** Local trash retention — the server has none, so the device enforces its own. */
+export const purgeExpiredTrash = async (days: number): Promise<number> => {
+  await ready();
+  const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+  const rows = await getDb().getAllAsync<{ id: string }>(
+    'SELECT id FROM documents WHERE trashed_at IS NOT NULL AND trashed_at < ?',
+    [cutoff]
+  );
+  for (const row of rows) {
+    await purgeDocument(row.id);
+  }
+  return rows.length;
+};
+
+export const touchLastOpened = async (id: string): Promise<void> => {
+  await ready();
+  // Deliberately does NOT bump updated_at — reading a document must not
+  // churn the "date" sort.
+  await getDb().runAsync('UPDATE documents SET last_opened_at = ? WHERE id = ?', [Date.now(), id]);
+};
+
+export const libraryStats = async (): Promise<LibraryStats> => {
+  await ready();
+  const row = await getDb().getFirstAsync<{ documents: number; trashed: number; totalBytes: number | null }>(
+    `SELECT
+       SUM(CASE WHEN trashed_at IS NULL THEN 1 ELSE 0 END) AS documents,
+       SUM(CASE WHEN trashed_at IS NOT NULL THEN 1 ELSE 0 END) AS trashed,
+       SUM(file_size) AS totalBytes
+     FROM documents`
+  );
+  return {
+    documents: row?.documents ?? 0,
+    trashed: row?.trashed ?? 0,
+    totalBytes: row?.totalBytes ?? 0,
+  };
+};
+
+// ─── Folders ─────────────────────────────────────────────────────────────────
+
+export const listFolders = async (): Promise<LocalFolder[]> => {
+  await ready();
+  const rows = await getDb().getAllAsync<FolderRow>('SELECT * FROM folders ORDER BY name COLLATE NOCASE');
+  return rows.map(rowToFolder);
+};
+
+export const createFolder = async (name: string, parentId: string | null = null): Promise<LocalFolder> => {
+  await ready();
+  const id = newId();
+  const now = Date.now();
+  await getDb().runAsync('INSERT INTO folders (id, parent_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)', [
+    id,
+    parentId,
+    name,
+    now,
+    now,
+  ]);
+  return { id, parentId, name, createdAt: now, updatedAt: now };
+};
+
+export const renameFolder = async (id: string, name: string): Promise<void> => {
+  await ready();
+  await getDb().runAsync('UPDATE folders SET name = ?, updated_at = ? WHERE id = ?', [name, Date.now(), id]);
+};
+
+/** Re-parents a folder; throws on a move that would create a cycle. */
+export const moveFolder = async (id: string, newParentId: string | null): Promise<void> => {
+  await ready();
+  const folders = await listFolders();
+  if (wouldCreateCycle(folders, id, newParentId)) {
+    throw new Error('Cannot move a folder into itself');
+  }
+  await getDb().runAsync('UPDATE folders SET parent_id = ?, updated_at = ? WHERE id = ?', [
+    newParentId,
+    Date.now(),
+    id,
+  ]);
+};
+
+/**
+ * Deletes a folder AND its subtree of folders. Documents are NEVER deleted
+ * by a folder operation: everything in the subtree moves to the deleted
+ * folder's parent (root when top-level).
+ */
+export const deleteFolder = async (id: string): Promise<void> => {
+  await ready();
+  const db = getDb();
+  const folder = await db.getFirstAsync<FolderRow>('SELECT * FROM folders WHERE id = ?', [id]);
+  if (!folder) return;
+  const subtree = buildFolderSubtree(id);
+  await db.withExclusiveTransactionAsync(async (txn) => {
+    const ids = await txn.getAllAsync<{ id: string }>(subtree.sql, subtree.params);
+    const placeholders = ids.map(() => '?').join(',');
+    await txn.runAsync(
+      `UPDATE documents SET folder_id = ?, updated_at = ? WHERE folder_id IN (${placeholders})`,
+      [folder.parent_id, Date.now(), ...ids.map((r) => r.id)]
+    );
+    // FK ON DELETE CASCADE removes the descendant folders with the root.
+    await txn.runAsync('DELETE FROM folders WHERE id = ?', [id]);
+  });
+};
+
+// ─── Tags ────────────────────────────────────────────────────────────────────
+
+export const listTags = async (): Promise<LocalTag[]> => {
+  await ready();
+  const rows = await getDb().getAllAsync<TagRow>('SELECT * FROM tags ORDER BY name COLLATE NOCASE');
+  return rows.map(rowToTag);
+};
+
+/** Idempotent by name (case-insensitive) — returns the existing tag on conflict. */
+export const createTag = async (name: string, color?: string): Promise<LocalTag> => {
+  await ready();
+  const existing = await getDb().getFirstAsync<TagRow>('SELECT * FROM tags WHERE name = ? COLLATE NOCASE', [
+    name,
+  ]);
+  if (existing) return rowToTag(existing);
+  const id = newId();
+  const now = Date.now();
+  await getDb().runAsync('INSERT INTO tags (id, name, color, created_at) VALUES (?, ?, ?, ?)', [
+    id,
+    name,
+    color ?? null,
+    now,
+  ]);
+  return { id, name, color, createdAt: now };
+};
+
+export const deleteTag = async (id: string): Promise<void> => {
+  await ready();
+  await getDb().runAsync('DELETE FROM tags WHERE id = ?', [id]); // FK cascades detach
+};
+
+export const attachTag = async (documentId: string, tagId: string): Promise<void> => {
+  await ready();
+  await getDb().runAsync('INSERT OR IGNORE INTO document_tags (document_id, tag_id) VALUES (?, ?)', [
+    documentId,
+    tagId,
+  ]);
+};
+
+export const detachTag = async (documentId: string, tagId: string): Promise<void> => {
+  await ready();
+  await getDb().runAsync('DELETE FROM document_tags WHERE document_id = ? AND tag_id = ?', [
+    documentId,
+    tagId,
+  ]);
+};
+
+export const listDocumentTagIds = async (documentId: string): Promise<string[]> => {
+  await ready();
+  const rows = await getDb().getAllAsync<{ tag_id: string }>(
+    'SELECT tag_id FROM document_tags WHERE document_id = ?',
+    [documentId]
+  );
+  return rows.map((r) => r.tag_id);
+};
+
+// ─── Maintenance ─────────────────────────────────────────────────────────────
+
+/** Reclaims files no row references (see the write-ordering note above). */
+export const sweepOrphanFiles = async (): Promise<number> => {
+  await ready();
+  const rows = await getDb().getAllAsync<{ file_path: string; thumbnail_path: string | null }>(
+    'SELECT file_path, thumbnail_path FROM documents'
+  );
+  const referenced = new Set<string>();
+  for (const row of rows) {
+    referenced.add(row.file_path);
+    if (row.thumbnail_path) referenced.add(row.thumbnail_path);
+  }
+  return sweepOrphans(referenced);
+};
