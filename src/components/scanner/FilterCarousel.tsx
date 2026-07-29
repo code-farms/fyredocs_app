@@ -86,7 +86,7 @@ export const FilterCarousel = ({ thumb, thumbBackground, autoParams, selected, o
           />
         </View>
         <Text
-          className={`mt-1 text-[10px] ${
+          className={`mt-1 text-xs ${
             selected === filter ? 'font-semibold text-primary' : 'text-muted-foreground'
           }`}
           numberOfLines={1}>

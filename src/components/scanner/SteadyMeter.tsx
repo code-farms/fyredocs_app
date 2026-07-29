@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Accelerometer } from 'expo-sensors';
 
+import { HUD } from '@/theme/colors';
+
 /**
  * Steadiness signal from the accelerometer: a rolling variance of the total
  * acceleration magnitude. Low variance = the phone is being held still.
@@ -67,11 +69,11 @@ export const SteadyMeter = ({
           className="h-full rounded-full"
           style={{
             width: `${Math.round(steadiness * 100)}%`,
-            backgroundColor: filled ? '#22c55e' : '#facc15',
+            backgroundColor: filled ? HUD.locked : HUD.searching,
           }}
         />
       </View>
-      <Text className="mt-1 text-[10px] font-medium text-white/80">{label}</Text>
+      <Text className="mt-1 text-xs font-medium text-white/80">{label}</Text>
     </View>
   );
 };

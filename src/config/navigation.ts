@@ -41,3 +41,12 @@ export const getToolsByNavGroup = (group: ToolNavGroup): ToolDefinition[] =>
 
 /** Tool display name in navigation contexts (navLabel wins over name). */
 export const toolNavName = (tool: ToolDefinition): string => tool.navLabel ?? tool.name;
+
+/**
+ * Where pressing a tool goes. scan-to-pdf is the one special case: it opens
+ * the camera scanner flow instead of the generic tool screen. Every surface
+ * that renders tools (ToolCard, quick-tools grid) routes through this — the
+ * special case must never be duplicated at call sites.
+ */
+export const toolHref = (tool: Pick<ToolDefinition, 'id'>): string =>
+  tool.id === 'scan-to-pdf' ? '/scanner' : `/tool/${tool.id}`;

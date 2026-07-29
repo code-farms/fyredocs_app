@@ -4,6 +4,8 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Lock } from 'lucide-react-native';
 
+import { useColors } from '@/theme/colors';
+
 /**
  * Biometric/PIN gate in front of the persisted (cookie-jar) session. This does
  * NOT store tokens — it just prevents someone with the unlocked phone from
@@ -25,6 +27,7 @@ export const canUseBiometrics = async (): Promise<boolean> => {
 };
 
 export const AppLockGate = ({ children }: { children: ReactNode }) => {
+  const colors = useColors();
   const [enabled, setEnabled] = useState(false);
   const [locked, setLocked] = useState(false);
   const [ready, setReady] = useState(false);
@@ -61,7 +64,7 @@ export const AppLockGate = ({ children }: { children: ReactNode }) => {
     return (
       <View className="flex-1 items-center justify-center bg-background px-8">
         <View className="h-16 w-16 items-center justify-center rounded-2xl bg-muted">
-          <Lock size={28} color="#C20FBD" />
+          <Lock size={28} color={colors.primary} />
         </View>
         <Text className="mt-6 text-xl font-semibold text-foreground">FyreDocs is locked</Text>
         <Text className="mt-2 text-center text-muted-foreground">

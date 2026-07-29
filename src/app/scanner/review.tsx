@@ -1,32 +1,58 @@
 import { useMemo, useState } from 'react';
-import { Alert, Image, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { Alert, Image, Pressable, ScrollView, Switch, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
-import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, Crop, Loader, Plus, Trash2, Wand2 } from 'lucide-react-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { format } from 'date-fns';
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Crop,
+  Plus,
+  Trash2,
+  Wand2,
+} from 'lucide-react-native';
 
 import { ScanPage, useScanSession } from '@/context/ScanSessionContext';
 import { ScanToPdfOptions } from '@/types';
+import { useAuth } from '@/auth/authContext';
+import { useActiveOrg } from '@/context/ActiveOrgContext';
+import { findDocumentByJob, updateDocument } from '@/api/documentsApi';
 import { skiaAvailable } from '@/lib/scanner/enhanceEngine';
 import { FILTER_LABELS, isNeutralEnhancement } from '@/lib/scanner/filters';
 import { DOC_SIZE_LABELS, DocSize, fullImageQuad, insetQuad } from '@/lib/scanner/quad';
+import { toast } from '@/lib/toast';
+import { Badge } from '@/components/ui/Badge';
 import { Segmented } from '@/components/ui/Segmented';
+import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
+import { confirm } from '@/components/ui/ConfirmSheet';
+import { IconButton } from '@/components/ui/IconButton';
+import { Text } from '@/components/ui/Typography';
 import { ProgressBar } from '@/components/ProgressBar';
 import { useJob } from '@/hooks/useJob';
 import { downloadAndShare } from '@/lib/download';
 import { formatBytes } from '@/lib/format';
+import { useColors } from '@/theme/colors';
 
 type Enhance = 'none' | 'grayscale' | 'bw' | 'color-boost';
 
 export default function ReviewScreen() {
   const router = useRouter();
+  const colors = useColors();
+  const queryClient = useQueryClient();
+  const { isAuthenticated } = useAuth();
+  const { activeOrgId } = useActiveOrg();
   const { pages, removePage, movePage, retryUpload, clear } = useScanSession();
 
   const [pageSize, setPageSize] = useState<DocSize>('auto');
   const [enhance, setEnhance] = useState<Enhance>('none');
   const [ocr, setOcr] = useState(false);
   const [language, setLanguage] = useState('eng');
+  const [docName, setDocName] = useState(() => `Scan ${format(new Date(), 'MMM d')}`);
   const [phase, setPhase] = useState<'review' | 'processing' | 'complete'>('review');
   const [downloading, setDownloading] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const job = useJob({
     onComplete: () => setPhase('complete'),
@@ -121,89 +147,134 @@ export default function ReviewScreen() {
     router.back();
   };
 
+  /**
+   * "Save to library": the document already materializes server-side from
+   * the completed job (document-service consumes the job event and stamps
+   * metadata.jobId) — saving means finding that document, giving it the
+   * user's name, and landing on it. Materialization is async, so a miss
+   * inside the retry window is not an error: the scan still files itself.
+   * NOTE: Phase 3 (local-first library) replaces this body with a local
+   * store write; docName already feeds it.
+   */
+  const saveToLibrary = async () => {
+    const currentJob = job.job;
+    if (!currentJob) return;
+    setSaving(true);
+    const orgId = activeOrgId ?? undefined;
+    try {
+      const doc = await findDocumentByJob(currentJob.id, orgId);
+      if (!doc) {
+        toast.info('Your scan is being filed — it will appear in Files shortly.');
+        finish();
+        return;
+      }
+      const name = docName.trim();
+      if (name && name !== doc.name) {
+        await updateDocument(doc.id, { name }, orgId);
+      }
+      void queryClient.invalidateQueries({ queryKey: ['documents'] });
+      clear();
+      job.resetJob();
+      // Unwind the scanner stack first, then open the document. If this
+      // sequencing races on some router versions, replace with a single
+      // router.replace('/document/…') — flagged in the plan.
+      router.dismissAll();
+      router.back();
+      router.push({ pathname: '/document/[id]', params: { id: doc.id } });
+    } catch {
+      toast.error("Couldn't reach your library — the scan will still appear in Files.");
+      finish();
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const renderPage = (page: ScanPage, index: number) => (
     <View key={page.id} className="mb-3 flex-row rounded-2xl border border-border bg-card p-3">
       <Pressable onPress={() => router.push({ pathname: '/scanner/crop', params: { pageId: page.id } })}>
         <Image source={{ uri: page.uri }} className="h-24 w-[72px] rounded-lg bg-muted" resizeMode="cover" />
         {(page.corners ?? page.detected) && !page.preCropped ? (
           <View className="absolute bottom-1 right-1 rounded-full bg-primary p-1">
-            <Crop size={10} color="#fff" />
+            <Crop size={10} color={colors.primaryForeground} />
           </View>
         ) : null}
       </Pressable>
 
       <View className="ml-3 flex-1 justify-between py-1">
         <View>
-          <Text className="font-semibold text-foreground">Page {index + 1}</Text>
+          <Text className="font-semibold">Page {index + 1}</Text>
           <View className="mt-1 flex-row flex-wrap gap-1.5">
-            <View className="rounded-full bg-muted px-2 py-0.5">
-              <Text className="text-[11px] text-foreground">{DOC_SIZE_LABELS[page.detectedSize]}</Text>
-            </View>
-            {page.rotation !== 0 ? (
-              <View className="rounded-full bg-muted px-2 py-0.5">
-                <Text className="text-[11px] text-foreground">{page.rotation}°</Text>
-              </View>
-            ) : null}
-            {page.preCropped ? (
-              <View className="rounded-full bg-muted px-2 py-0.5">
-                <Text className="text-[11px] text-foreground">Auto-cropped</Text>
-              </View>
-            ) : null}
+            <Badge variant="muted" label={DOC_SIZE_LABELS[page.detectedSize]} />
+            {page.rotation !== 0 ? <Badge variant="muted" label={`${page.rotation}°`} /> : null}
+            {page.preCropped ? <Badge variant="muted" label="Auto-cropped" /> : null}
             {page.enhancement && !isNeutralEnhancement(page.enhancement) ? (
               <View className="rounded-full bg-primary/10 px-2 py-0.5">
-                <Text className="text-[11px] font-medium text-primary">
+                <Text variant="caption" className="font-medium text-primary">
                   {FILTER_LABELS[page.enhancement.filter]}
                 </Text>
               </View>
             ) : null}
           </View>
         </View>
-        <View className="flex-row items-center gap-1.5">
+        <View className="flex-row flex-wrap items-center gap-1.5">
           {page.uploadStatus === 'uploaded' ? (
-            <CheckCircle2 size={13} color="#16a34a" />
+            <CheckCircle2 size={13} color={colors.success} />
           ) : page.uploadStatus === 'failed' ? (
-            <Pressable onPress={() => retryUpload(page.id)} className="flex-row items-center gap-1">
-              <AlertCircle size={13} color="#ef4444" />
-              <Text className="text-[11px] font-medium text-destructive">Retry upload</Text>
+            <Pressable
+              onPress={() => retryUpload(page.id)}
+              accessibilityRole="button"
+              accessibilityLabel="Retry upload">
+              <Badge variant="destructive" label="Retry upload" />
             </Pressable>
           ) : (
-            <Loader size={13} color="#94a3b8" />
+            <Badge variant="muted" label="Uploading" />
           )}
-          <Text className="text-[11px] text-muted-foreground">{formatBytes(page.fileSize)}</Text>
+          <Text variant="caption" tone="muted">
+            {formatBytes(page.fileSize)}
+          </Text>
           {page.enhancedUploadStatus === 'pending' || page.enhancedUploadStatus === 'uploading' ? (
-            <Text className="text-[11px] text-muted-foreground">· Enhancing…</Text>
+            <Text variant="caption" tone="muted">
+              · Enhancing…
+            </Text>
           ) : null}
         </View>
       </View>
 
       <View className="items-center justify-between py-0.5">
         {skiaAvailable ? (
-          <Pressable
+          <IconButton
+            icon={Wand2}
+            label={`Enhance page ${index + 1}`}
+            size="sm"
+            color={colors.primary}
             onPress={() => router.push({ pathname: '/scanner/enhance', params: { pageId: page.id } })}
-            hitSlop={6}>
-            <Wand2 size={16} color="#C20FBD" />
-          </Pressable>
-        ) : null}
-        <Pressable onPress={() => movePage(page.id, -1)} disabled={index === 0} hitSlop={6}>
-          <ChevronLeft size={18} color={index === 0 ? '#cbd5e1' : '#64748b'} style={{ transform: [{ rotate: '90deg' }] }} />
-        </Pressable>
-        <Pressable
-          onPress={() =>
-            Alert.alert('Remove page?', undefined, [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Remove', style: 'destructive', onPress: () => removePage(page.id) },
-            ])
-          }
-          hitSlop={6}>
-          <Trash2 size={16} color="#ef4444" />
-        </Pressable>
-        <Pressable onPress={() => movePage(page.id, 1)} disabled={index === pages.length - 1} hitSlop={6}>
-          <ChevronRight
-            size={18}
-            color={index === pages.length - 1 ? '#cbd5e1' : '#64748b'}
-            style={{ transform: [{ rotate: '90deg' }] }}
           />
-        </Pressable>
+        ) : null}
+        <IconButton
+          icon={ChevronUp}
+          label={`Move page ${index + 1} up`}
+          size="sm"
+          disabled={index === 0}
+          onPress={() => movePage(page.id, -1)}
+        />
+        <IconButton
+          icon={Trash2}
+          label={`Remove page ${index + 1}`}
+          size="sm"
+          color={colors.destructive}
+          onPress={() =>
+            void confirm({ title: 'Remove page?', confirmLabel: 'Remove', destructive: true }).then(
+              (ok) => ok && removePage(page.id)
+            )
+          }
+        />
+        <IconButton
+          icon={ChevronDown}
+          label={`Move page ${index + 1} down`}
+          size="sm"
+          disabled={index === pages.length - 1}
+          onPress={() => movePage(page.id, 1)}
+        />
       </View>
     </View>
   );
@@ -219,11 +290,11 @@ export default function ReviewScreen() {
             <Pressable
               onPress={() => router.back()}
               className="mb-5 flex-row items-center justify-center rounded-xl border border-dashed border-border py-3 active:opacity-70">
-              <Plus size={16} color="#C20FBD" />
+              <Plus size={16} color={colors.primary} />
               <Text className="ml-1.5 font-medium text-primary">Scan more pages</Text>
             </Pressable>
 
-            <Text className="mb-2 text-sm font-medium text-foreground">
+            <Text variant="body" className="mb-2 font-medium">
               Page size {pageSize === 'auto' && suggestedSize !== 'auto' ? `(detected: ${DOC_SIZE_LABELS[suggestedSize]})` : ''}
             </Text>
             <Segmented
@@ -240,12 +311,14 @@ export default function ReviewScreen() {
             {skiaAvailable ? (
               // On-device filters replaced the backend enhance modes: each
               // page carries its own filter, edited via the wand on its row.
-              <Text className="mt-4 text-xs text-muted-foreground">
+              <Text variant="caption" tone="muted" className="mt-4">
                 Filters are applied per page — tap the wand on a page to enhance it.
               </Text>
             ) : (
               <>
-                <Text className="mb-2 mt-4 text-sm font-medium text-foreground">Enhancement</Text>
+                <Text variant="body" className="mb-2 mt-4 font-medium">
+                  Enhancement
+                </Text>
                 <Segmented
                   value={enhance}
                   onChange={setEnhance}
@@ -260,7 +333,9 @@ export default function ReviewScreen() {
             )}
 
             <View className="mt-4 flex-row items-center justify-between">
-              <Text className="text-sm font-medium text-foreground">Make searchable (OCR)</Text>
+              <Text variant="body" className="font-medium">
+                Make searchable (OCR)
+              </Text>
               <Switch value={ocr} onValueChange={setOcr} />
             </View>
             {ocr ? (
@@ -279,14 +354,18 @@ export default function ReviewScreen() {
               </View>
             ) : null}
 
-            <View className="mt-6">
+            <View className="mt-4">
+              <Input label="Document name" value={docName} onChangeText={setDocName} />
+            </View>
+
+            <View className="mt-4">
               <Button
                 title={pages.length > 1 ? `Create PDF (${pages.length} pages)` : 'Create PDF'}
                 onPress={createPdf}
                 disabled={!allUploaded || enhancePending}
               />
               {(!allUploaded || enhancePending) && pages.length > 0 ? (
-                <Text className="mt-2 text-center text-xs text-muted-foreground">
+                <Text variant="caption" tone="muted" className="mt-2 text-center">
                   {anyFailed
                     ? 'Some uploads failed — tap "Retry upload" on the page.'
                     : enhancePending && allUploaded
@@ -300,11 +379,13 @@ export default function ReviewScreen() {
 
         {phase === 'processing' && (
           <View className="mt-10">
-            <Text className="mb-2 font-semibold text-foreground">
+            <Text className="mb-2 font-semibold">
               {job.job?.progress.currentStep ?? 'Processing'}…
             </Text>
             <ProgressBar value={job.job?.progress.percentage ?? 0} />
-            <Text className="mt-2 text-sm text-muted-foreground">{job.job?.progress.percentage ?? 0}%</Text>
+            <Text tone="muted" className="mt-2">
+              {job.job?.progress.percentage ?? 0}%
+            </Text>
             <View className="mt-8">
               <Button
                 title="Cancel"
@@ -320,16 +401,41 @@ export default function ReviewScreen() {
 
         {phase === 'complete' && job.job?.result && (
           <View className="mt-8 items-center">
-            <CheckCircle2 size={56} color="#16a34a" />
-            <Text className="mt-3 text-lg font-bold text-foreground">Scan ready!</Text>
-            <Text className="mt-1 text-center text-muted-foreground">
+            <CheckCircle2 size={56} color={colors.success} />
+            <Text className="mt-3 text-lg font-bold">Scan ready!</Text>
+            <Text tone="muted" className="mt-1 text-center">
               {job.job.result.fileName}
               {job.job.result.fileSize ? ` · ${formatBytes(job.job.result.fileSize)}` : ''}
             </Text>
-            <View className="mt-6 w-full gap-3">
-              <Button title={downloading ? 'Preparing…' : 'Download / Share'} loading={downloading} onPress={onDownload} />
-              <Button title="Done" variant="outline" onPress={finish} />
-            </View>
+            {isAuthenticated ? (
+              <View className="mt-6 w-full gap-3">
+                <Button
+                  title={saving ? 'Saving…' : 'Save to library'}
+                  variant="gradient"
+                  loading={saving}
+                  onPress={() => void saveToLibrary()}
+                />
+                <Button
+                  title={downloading ? 'Preparing…' : 'Share'}
+                  variant="outline"
+                  loading={downloading}
+                  onPress={() => void onDownload()}
+                />
+                <Button title="Done" variant="ghost" onPress={finish} />
+              </View>
+            ) : (
+              <View className="mt-6 w-full gap-3">
+                <Button
+                  title={downloading ? 'Preparing…' : 'Download / Share'}
+                  loading={downloading}
+                  onPress={() => void onDownload()}
+                />
+                <Button title="Done" variant="outline" onPress={finish} />
+                <Text variant="caption" tone="muted" className="text-center">
+                  Sign in to keep scans in your library.
+                </Text>
+              </View>
+            )}
           </View>
         )}
       </ScrollView>

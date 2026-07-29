@@ -38,6 +38,8 @@ import { ActiveOrgProvider } from '@/context/ActiveOrgContext';
 import { AppLockGate } from '@/auth/AppLock';
 import { ThemeProvider } from '@/theme/ThemeContext';
 import { AnimatedSplash } from '@/components/AnimatedSplash';
+import { ConfirmHost } from '@/components/ui/ConfirmSheet';
+import { ToastHost } from '@/components/ui/Toast';
 
 // Keep the native splash up until the JS animated splash takes over.
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -69,6 +71,8 @@ function RootNavigator() {
       <Stack.Screen name="orgs/[id]" options={{ headerShown: true, title: 'Workspace' }} />
       <Stack.Screen name="exports" options={{ headerShown: true, title: 'Exports' }} />
       <Stack.Screen name="admin/index" options={{ headerShown: true, title: 'Analytics' }} />
+      <Stack.Screen name="settings" options={{ headerShown: true, title: 'Settings' }} />
+      <Stack.Screen name="document/[id]" options={{ headerShown: true, title: '' }} />
     </Stack>
   );
 }
@@ -112,6 +116,10 @@ export default function RootLayout() {
                   <AppLockGate>
                     <StatusBar style="auto" />
                     <RootNavigator />
+                    {/* Feedback hosts live INSIDE AppLockGate on purpose:
+                        toasts/confirms must never float over the lock screen. */}
+                    <ToastHost />
+                    <ConfirmHost />
                   </AppLockGate>
                 </SplashGate>
               </ActiveOrgProvider>

@@ -256,7 +256,7 @@ export default function ToolScreen() {
                   title={downloading ? 'Preparing…' : 'Download / Share'}
                   variant="gradient"
                   loading={downloading}
-                  icon={<Download size={18} color="#fff" />}
+                  icon={<Download size={18} color={colors.onBrand} />}
                   onPress={onDownload}
                 />
                 <Button title="Do another" variant="outline" onPress={restart} />

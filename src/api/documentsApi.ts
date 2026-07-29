@@ -1,4 +1,6 @@
-import { apiJson, apiRequest } from '@/api/client';
+import { apiJson, apiRequest, buildApiUrl } from '@/api/client';
+import { buildDownloadPath, getToolIdByApiName } from '@/lib/toolApi';
+import type { ToolId } from '@/types';
 
 // ---- document-service shapes ----
 export interface ApiTag {
@@ -49,7 +51,12 @@ export interface DocumentListParams {
 
 type Envelope<T> = { success: boolean; message: string; data: T; meta?: { total?: number; page?: number; limit?: number } };
 
-/** List documents. Resolves to empty on failure (service not yet populated/up). */
+/**
+ * List documents. Throws on failure — deliberately NOT swallowed to []
+ * anymore: a failed request and an empty library must render differently
+ * (ErrorState with retry vs. EmptyState). Screens consume the error via
+ * useQuery.isError.
+ */
 export const listDocuments = async (params: DocumentListParams = {}): Promise<{ documents: ApiDocument[]; total: number }> => {
   const q = new URLSearchParams();
   if (params.status) q.set('status', params.status);
@@ -61,12 +68,67 @@ export const listDocuments = async (params: DocumentListParams = {}): Promise<{ 
   if (params.trashed) q.set('trashed', 'true');
   if (params.orgId) q.set('orgId', params.orgId);
   const qs = q.toString();
-  try {
-    const res = await apiJson<Envelope<ApiDocument[]>>(`/api/documents${qs ? `?${qs}` : ''}`);
-    return { documents: res.data ?? [], total: res.meta?.total ?? (res.data?.length ?? 0) };
-  } catch {
-    return { documents: [], total: 0 };
+  const res = await apiJson<Envelope<ApiDocument[]>>(`/api/documents${qs ? `?${qs}` : ''}`);
+  return { documents: res.data ?? [], total: res.meta?.total ?? (res.data?.length ?? 0) };
+};
+
+/** Fetch a single document. Throws on failure (detail screens show ErrorState). */
+export const getDocument = (id: string, orgId?: string): Promise<ApiDocument> =>
+  apiJson<Envelope<ApiDocument>>(`/api/documents/${id}${orgId ? `?orgId=${orgId}` : ''}`).then((r) => r.data);
+
+/**
+ * Download URL for a document's bytes, or null when it has none.
+ *
+ * There is no per-document download endpoint — job-materialized documents
+ * carry `metadata: {jobId, toolType}` and their bytes come from the job's
+ * download route, exactly as the web app does (LibraryDocumentCard's
+ * downloadUrlFor). Documents without that metadata (or whose job output has
+ * been cleaned up) are not downloadable; callers must hide the action rather
+ * than render a dead button.
+ */
+export const documentDownloadUrl = (doc: Pick<ApiDocument, 'metadata'>): string | null => {
+  const meta = doc.metadata ?? {};
+  const jobId = typeof meta.jobId === 'string' ? meta.jobId : undefined;
+  if (!jobId) return null;
+  // History-import docs store the frontend toolId; server-finalized docs
+  // store the backend toolType (e.g. "merge-pdf") — map it to a toolId.
+  let toolId: ToolId | undefined;
+  if (typeof meta.toolId === 'string') toolId = meta.toolId as ToolId;
+  else if (typeof meta.toolType === 'string') toolId = getToolIdByApiName(meta.toolType);
+  if (!toolId) return null;
+  return buildApiUrl(buildDownloadPath(toolId, jobId));
+};
+
+/** Pure matcher — the retry loop below and its tests share it. */
+export const matchDocumentByJob = (documents: ApiDocument[], jobId: string): ApiDocument | undefined =>
+  documents.find((d) => d.metadata?.jobId === jobId);
+
+/**
+ * Finds the document materialized from a completed job. Materialization is
+ * asynchronous (document-service consumes the job event off NATS), so this
+ * polls the list for a short window and returns null when the document
+ * hasn't appeared yet — callers show "it'll appear in Files shortly" and
+ * move on; the document still lands regardless.
+ *
+ * NOTE: this is the seam Phase 3 (local-first library) replaces with a local
+ * store write.
+ */
+export const findDocumentByJob = async (
+  jobId: string,
+  orgId?: string,
+  opts: { attempts?: number; delayMs?: number } = {}
+): Promise<ApiDocument | null> => {
+  const attempts = opts.attempts ?? 6;
+  const delayMs = opts.delayMs ?? 1500;
+  for (let i = 0; i < attempts; i += 1) {
+    const { documents } = await listDocuments({ limit: 20, orgId });
+    const doc = matchDocumentByJob(documents, jobId);
+    if (doc) return doc;
+    if (i < attempts - 1) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
   }
+  return null;
 };
 
 export interface CreateDocumentInput {

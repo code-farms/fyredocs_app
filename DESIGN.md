@@ -1,0 +1,95 @@
+# FyreDocs Mobile — Design System Rules
+
+Mobile mirror of the web app's `fyredocs_frontend/DESIGN.md`. These are the
+rules every screen composes from; new code follows them, old code migrates
+opportunistically. Enforcement lives in tests and the guardrail greps at the
+bottom.
+
+## Tokens
+
+- Source of truth: `src/global.css` (bare HSL triplets, light + dark).
+- **THREE-WAY SYNC**: every token exists in `global.css` + `tailwind.config.js`
+  + `src/theme/colors.ts`. The css ↔ colors.ts half is enforced by
+  `src/theme/__tests__/tokenSync.test.ts` — run `npm test` after touching
+  either file. Keep the Tailwind mapping in step by hand.
+- In `className`, use semantic classes (`bg-card`, `text-foreground`,
+  `bg-success-subtle`, …) — **never raw Tailwind palette classes or literal
+  hex**. For props that need a color VALUE (icon `color=`, SVG,
+  ActivityIndicator, gradients, sliders), use `useColors()` / `withAlpha()`.
+
+### The HUD exception
+
+UI composited **over live camera frames or photo pixels** (scanner HUD, quad
+overlays, corner handles, page tray on the capture screen) is
+theme-independent by design — it must stay legible over arbitrary imagery,
+not over the app background. Use the static `HUD` palette from
+`src/theme/colors.ts` there; never inline literals. The brand ramp
+(`brand50–950`, `onBrand`) is also scheme-static.
+
+Allowlisted literals outside the token system:
+- `src/config/tools.ts` watermark ink — document content, not UI.
+- `src/components/AnimatedSplash.tsx` — scheme-independent brand splash.
+- `shadowColor: '#000'` — shadows are black by convention.
+
+## Typography
+
+Use `Heading` / `Text` from `@/components/ui/Typography` — don't hand-roll
+`text-2xl font-extrabold`. A file migrates wholesale: never import both this
+`Text` and react-native's in one file.
+
+| Component | Variant | Classes |
+|---|---|---|
+| Heading | display | text-3xl font-extrabold tracking-tight |
+| Heading | h1 | text-2xl font-extrabold |
+| Heading | h2 | text-lg font-bold |
+| Heading | h3 | text-base font-semibold |
+| Heading | h4 | text-sm font-semibold |
+| Text | body-lg / body / body-sm | 16 / 14 / 13px |
+| Text | caption | text-xs (12px) |
+| Text | overline | text-xs uppercase tracking-wider |
+
+**Floor: 12px.** `text-[10px]` / `text-[11px]` are banned everywhere,
+including the camera HUD. Font scaling stays on (`maxFontSizeMultiplier`
+1.4 headings / 1.8 body).
+
+## Feedback components
+
+- **Toast** (`toast.success/error/info` from `@/lib/toast`) — async outcomes
+  only: a mutation succeeded, a background job failed. Inline validation
+  renders inline. Never `Alert.alert` for outcomes.
+- **ConfirmSheet** (`confirm({...}): Promise<boolean>` from
+  `@/components/ui/ConfirmSheet`) — every destructive confirmation. Never
+  nested `Alert.alert`.
+- **ActionSheet** (`@/components/ui/ActionSheet`) — contextual menus (was
+  `Alert.alert`-as-menu). Actions fire after the sheet dismisses so they can
+  chain into a confirm.
+- **StatusBadge** (`@/components/ui/Badge`) — every upload/job/export status
+  pill. Add new statuses to `STATUS_BADGE`, don't hand-roll pills.
+- **Skeleton / ListSkeleton** — lists render skeletons while loading; blank
+  screens are not a loading state.
+- **ErrorState** — failed queries render this with a retry, never a silent
+  empty list. New API list functions must THROW on failure, not return `[]`.
+- **EmptyState** — genuinely empty collections.
+- **PageHeader** — screen title rows.
+- **IconButton** — every icon-only pressable; the required `label` prop is
+  the accessibility label.
+
+## Accessibility baseline
+
+- Icon-only controls: use `IconButton`, or set `accessibilityRole="button"` +
+  `accessibilityLabel` by hand.
+- Text: 12px floor, font scaling never disabled.
+- Motion: honor `useReducedMotion()` in new animations (see Skeleton,
+  BottomSheet).
+
+## Guardrail greps (run before finishing a UI change)
+
+```sh
+# Hex literals — expect ONLY the allowlist (colors.ts, tools.ts watermark,
+# AnimatedSplash, shadowColor lines):
+grep -rEn '#[0-9a-fA-F]{3,8}\b' src --include='*.tsx' --include='*.ts' \
+  | grep -vE 'theme/colors\.ts|__tests__|config/tools\.ts|AnimatedSplash\.tsx|shadowColor'
+
+# Tiny fonts — expect zero (Typography.tsx documents the ban):
+grep -rn 'text-\[1[01]px\]' src --include='*.tsx' | grep -v Typography.tsx
+```

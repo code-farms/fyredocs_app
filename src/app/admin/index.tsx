@@ -3,6 +3,7 @@ import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useAdminMetrics } from '@/hooks/useAdminMetrics';
+import { useColors } from '@/theme/colors';
 
 const Stat = ({ label, value }: { label: string; value: number | string }) => (
   <View className="mb-3 w-[31%] rounded-xl bg-muted p-3">
@@ -11,7 +12,9 @@ const Stat = ({ label, value }: { label: string; value: number | string }) => (
   </View>
 );
 
-const BarRow = ({ label, value, max, color = '#C20FBD' }: { label: string; value: number; max: number; color?: string }) => (
+// `color` is required (no hex default): callers pass a theme token from
+// useColors so the bars flip correctly in dark mode.
+const BarRow = ({ label, value, max, color }: { label: string; value: number; max: number; color: string }) => (
   <View className="mb-2.5">
     <View className="mb-1 flex-row justify-between">
       <Text numberOfLines={1} className="flex-1 text-sm text-foreground">
@@ -26,13 +29,14 @@ const BarRow = ({ label, value, max, color = '#C20FBD' }: { label: string; value
 );
 
 export default function AdminScreen() {
+  const colors = useColors();
   const { overview, userGrowth, toolUsage, plans } = useAdminMetrics();
 
   const loading = overview.isLoading && userGrowth.isLoading && toolUsage.isLoading && plans.isLoading;
   if (loading) {
     return (
       <View className="flex-1 items-center justify-center bg-background">
-        <ActivityIndicator size="large" color="#C20FBD" />
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }
@@ -68,7 +72,7 @@ export default function AdminScreen() {
         <Card className="mt-2">
           <Text className="mb-3 text-base font-bold text-foreground">Top tools (30d)</Text>
           {tools.map((t) => (
-            <BarRow key={t.toolType} label={t.toolType} value={t.count} max={maxTool} />
+            <BarRow key={t.toolType} label={t.toolType} value={t.count} max={maxTool} color={colors.primary} />
           ))}
         </Card>
       ) : null}
@@ -77,7 +81,7 @@ export default function AdminScreen() {
         <Card className="mt-4">
           <Text className="mb-3 text-base font-bold text-foreground">Plan distribution</Text>
           {planRows.map((p) => (
-            <BarRow key={p.planName} label={p.planName} value={p.users} max={maxPlan} color="#16a34a" />
+            <BarRow key={p.planName} label={p.planName} value={p.users} max={maxPlan} color={colors.success} />
           ))}
         </Card>
       ) : null}

@@ -2,8 +2,10 @@ import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ArrowRight } from 'lucide-react-native';
 
+import type { Href } from 'expo-router';
+
 import { ToolDefinition } from '@/types';
-import { getNavGroupMeta } from '@/config/navigation';
+import { getNavGroupMeta, toolHref } from '@/config/navigation';
 import { ToolIcon } from '@/components/ToolIcon';
 import { useColors, withAlpha } from '@/theme/colors';
 
@@ -14,7 +16,7 @@ export const ToolCard = ({ tool, compact = false }: { tool: ToolDefinition; comp
 
   return (
     <Pressable
-      onPress={() => router.push(tool.id === 'scan-to-pdf' ? '/scanner' : `/tool/${tool.id}`)}
+      onPress={() => router.push(toolHref(tool) as Href)}
       className="mb-3 flex-row items-center rounded-2xl border border-border bg-card p-4 active:opacity-70">
       <View
         className="h-11 w-11 items-center justify-center rounded-xl"
@@ -26,7 +28,7 @@ export const ToolCard = ({ tool, compact = false }: { tool: ToolDefinition; comp
           <Text className="text-base font-semibold text-foreground">{tool.navLabel ?? tool.name}</Text>
           {tool.popular ? (
             <View className="rounded-full bg-accent px-2 py-0.5">
-              <Text className="text-[10px] font-semibold text-accent-foreground">Popular</Text>
+              <Text className="text-xs font-semibold text-accent-foreground">Popular</Text>
             </View>
           ) : null}
         </View>

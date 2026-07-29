@@ -10,6 +10,7 @@ import { SCAN_STATUS_SUCCESS, nativeScannerAvailable, scanDocumentNative } from 
 import { DocSize } from '@/lib/scanner/quad';
 import { QuadStabilityTracker } from '@/lib/scanner/quadStability';
 import { visionCameraAvailable } from '@/lib/scanner/vision';
+import { HUD, useColors } from '@/theme/colors';
 import { GridOverlay } from '@/components/scanner/GridOverlay';
 import { SizeGuide } from '@/components/scanner/SizeGuide';
 import { SteadyMeter, useSteadiness } from '@/components/scanner/SteadyMeter';
@@ -45,12 +46,13 @@ const HudButton = ({
     hitSlop={8}
     className={`items-center rounded-full px-3 py-2 active:opacity-70 ${active ? 'bg-primary/80' : 'bg-black/40'}`}>
     {icon}
-    <Text className="mt-0.5 text-[10px] font-medium text-white/90">{label}</Text>
+    <Text className="mt-0.5 text-xs font-medium text-white/90">{label}</Text>
   </Pressable>
 );
 
 export default function ScannerScreen() {
   const router = useRouter();
+  const colors = useColors();
   const { width: winW, height: winH } = useWindowDimensions();
   const session = useScanSession();
   const [permission, requestPermission] = useCameraPermissions();
@@ -248,7 +250,7 @@ export default function ScannerScreen() {
   if (!permission.granted) {
     return (
       <View className="flex-1 items-center justify-center bg-background px-8">
-        <ScanLine size={40} color="#C20FBD" />
+        <ScanLine size={40} color={colors.primary} />
         <Text className="mt-4 text-center text-lg font-semibold text-foreground">
           Camera access needed
         </Text>
@@ -297,7 +299,7 @@ export default function ScannerScreen() {
       {/* Top bar */}
       <View className="absolute left-0 right-0 top-14 flex-row items-center justify-between px-4">
         <Pressable onPress={() => router.back()} hitSlop={8} className="rounded-full bg-black/40 p-2">
-          <X size={20} color="#fff" />
+          <X size={20} color={HUD.white} />
         </Pressable>
 
         <View className="flex-row overflow-hidden rounded-full bg-black/40">
@@ -326,25 +328,25 @@ export default function ScannerScreen() {
           <View className="absolute right-3 top-32 gap-3">
             <FlashControl value={flash} onChange={setFlash} />
             <HudButton
-              icon={<Grid3x3 size={20} color="#fff" />}
+              icon={<Grid3x3 size={20} color={HUD.white} />}
               label="Grid"
               active={grid}
               onPress={() => setGrid((g) => !g)}
             />
             <HudButton
-              icon={<Ruler size={20} color="#fff" />}
+              icon={<Ruler size={20} color={HUD.white} />}
               label={sizeGuide === 'auto' ? 'Size' : sizeGuide.toUpperCase()}
               active={sizeGuide !== 'auto'}
               onPress={cycleSizeGuide}
             />
             <HudButton
-              icon={<Wand2 size={20} color="#fff" />}
+              icon={<Wand2 size={20} color={HUD.white} />}
               label="Auto snap"
               active={autoCapture}
               onPress={() => setAutoCapture((v) => !v)}
             />
             <HudButton
-              icon={<Repeat size={20} color="#fff" />}
+              icon={<Repeat size={20} color={HUD.white} />}
               label="Continuous"
               active={continuous}
               onPress={() => setContinuous((v) => !v)}
@@ -386,15 +388,15 @@ export default function ScannerScreen() {
                 }`}>
                 {session.pages.length > 0 ? (
                   <View className="items-center">
-                    <Check size={18} color="#fff" />
-                    <Text className="text-[10px] font-bold text-white">{session.pages.length}</Text>
+                    <Check size={18} color={HUD.white} />
+                    <Text className="text-xs font-bold text-white">{session.pages.length}</Text>
                   </View>
                 ) : (
-                  <Check size={18} color="#ffffff66" />
+                  <Check size={18} color={HUD.whiteMuted} />
                 )}
               </Pressable>
             </View>
-            <Text className="mt-2 text-center text-[11px] text-white/60">
+            <Text className="mt-2 text-center text-xs text-white/60">
               Tap to capture · hold for burst ×{BURST_COUNT}
             </Text>
           </View>

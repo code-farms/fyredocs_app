@@ -2,6 +2,8 @@ import Slider from '@react-native-community/slider';
 import { Text, View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 
+import { useColors, withAlpha } from '@/theme/colors';
+
 /**
  * The five adjustment sliders. Each drag writes straight into a Reanimated
  * shared value — the preview shader consumes it on the UI thread — and only
@@ -39,7 +41,9 @@ interface Props {
   onCommit: (key: keyof AdjustmentValues, value: number) => void;
 }
 
-export const AdjustSliders = ({ values, onCommit }: Props) => (
+export const AdjustSliders = ({ values, onCommit }: Props) => {
+  const colors = useColors();
+  return (
   <View className="gap-1 px-4">
     {ROWS.map((row) => (
       <View key={row.key} className="flex-row items-center">
@@ -53,11 +57,12 @@ export const AdjustSliders = ({ values, onCommit }: Props) => (
             values[row.key].value = v;
           }}
           onSlidingComplete={(v) => onCommit(row.key, v)}
-          minimumTrackTintColor="#C20FBD"
-          maximumTrackTintColor="#8883"
-          thumbTintColor="#C20FBD"
+          minimumTrackTintColor={colors.primary}
+          maximumTrackTintColor={withAlpha(colors.mutedForeground, 0.35)}
+          thumbTintColor={colors.primary}
         />
       </View>
     ))}
   </View>
-);
+  );
+};

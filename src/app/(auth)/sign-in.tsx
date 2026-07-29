@@ -4,12 +4,14 @@ import { Link } from 'expo-router';
 import { Flame } from 'lucide-react-native';
 
 import { Screen } from '@/components/ui/Screen';
+import { useColors } from '@/theme/colors';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { useAuth } from '@/auth/authContext';
 import { AuthError } from '@/api/authClient';
 
 export default function SignInScreen() {
+  const colors = useColors();
   const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -35,7 +37,7 @@ export default function SignInScreen() {
         <ScrollView contentContainerClassName="flex-grow justify-center px-6 py-10" keyboardShouldPersistTaps="handled">
           <View className="mb-8 items-center">
             <View className="h-14 w-14 items-center justify-center rounded-2xl bg-primary">
-              <Flame size={28} color="#fff" />
+              <Flame size={28} color={colors.primaryForeground} />
             </View>
             <Text className="mt-4 text-2xl font-bold text-foreground">Welcome back</Text>
             <Text className="mt-1 text-muted-foreground">Sign in to your FyreDocs account</Text>

@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import Svg, { Circle, Polygon } from 'react-native-svg';
 
 import { LiveDetection } from '@/lib/scanner/detectLive';
+import { HUD } from '@/theme/colors';
 
 /**
  * Draws the live-detected document quad over the camera preview.
@@ -50,7 +51,7 @@ export const LiveQuadOverlay = ({
   const quad = detection.quad;
   const corners = [px(quad.tl), px(quad.tr), px(quad.br), px(quad.bl)];
   const points = corners.map((c) => `${c.x},${c.y}`).join(' ');
-  const color = detection.confidence >= LOCKED_CONFIDENCE ? '#22c55e' : '#facc15';
+  const color = detection.confidence >= LOCKED_CONFIDENCE ? HUD.locked : HUD.searching;
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>

@@ -1,17 +1,15 @@
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
-import { ScanLine, Search } from 'lucide-react-native';
+import { Search } from 'lucide-react-native';
 
 import { getAllTools, getPopularTools } from '@/config/tools';
 import { NAV_GROUPS, getToolsByNavGroup } from '@/config/navigation';
 import { ToolCard } from '@/components/ToolCard';
+import { ScanCard } from '@/components/home/ScanCard';
 import { useColors } from '@/theme/colors';
 
 export default function ToolsScreen() {
-  const router = useRouter();
   const colors = useColors();
   const [query, setQuery] = useState('');
 
@@ -43,23 +41,9 @@ export default function ToolsScreen() {
           </View>
         </View>
 
-        <Pressable
-          onPress={() => router.push('/scanner')}
-          className="mb-5 overflow-hidden rounded-2xl active:opacity-90">
-          <LinearGradient
-            colors={[colors.brand500, colors.brand700]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={{ flexDirection: 'row', alignItems: 'center', padding: 16 }}>
-            <View className="h-11 w-11 items-center justify-center rounded-xl bg-white/20">
-              <ScanLine size={22} color="#fff" />
-            </View>
-            <View className="ml-3 flex-1">
-              <Text className="text-base font-semibold text-white">Scan a document</Text>
-              <Text className="text-sm text-white/80">Camera scanner with auto edge detection</Text>
-            </View>
-          </LinearGradient>
-        </Pressable>
+        <View className="mb-5">
+          <ScanCard />
+        </View>
 
         {results ? (
           <View>

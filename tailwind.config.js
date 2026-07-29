@@ -9,7 +9,10 @@
 // this file (the Tailwind mapping), and src/theme/colors.ts (for code that needs a
 // colour outside a className, such as chart props and native components). Adding it
 // to only some of the three leaves it working in some places and undefined in
-// others.
+// others. The css ↔ colors.ts half is enforced by
+// src/theme/__tests__/tokenSync.test.ts; keep this file's mapping in step by hand.
+// Exception: UI drawn over camera frames/photos uses the static HUD palette in
+// src/theme/colors.ts — those colors are theme-independent by design.
 const withOpacity = (v) => `hsl(var(${v}) / <alpha-value>)`;
 
 module.exports = {

@@ -4,6 +4,7 @@ import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
 import type { SkImage } from '@shopify/react-native-skia';
 
 import { ScanPage } from '@/context/ScanSessionContext';
+import { lightColors } from '@/theme/colors';
 import {
   PREVIEW_MAX_EDGE,
   THUMB_EDGE,
@@ -176,7 +177,7 @@ export const EnhanceEditor = ({ page, onApply, onApplyAll }: Props) => {
             rotation={page.rotation}
           />
         ) : (
-          <ActivityIndicator color="#C20FBD" />
+          <ActivityIndicator color={lightColors.brand400} />
         )}
       </View>
 

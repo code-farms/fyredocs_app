@@ -60,7 +60,17 @@ export const Button = ({
 }: ButtonProps) => {
   const colors = useColors();
   const isDisabled = disabled || loading;
-  const spinnerColor = variant === 'outline' || variant === 'ghost' || variant === 'secondary' ? colors.primary : '#fff';
+  // Spinner matches the label color of each variant: content on the brand
+  // gradient is scheme-static (onBrand); filled variants use their
+  // *-foreground token so dark mode stays legible.
+  const spinnerColor =
+    variant === 'outline' || variant === 'ghost' || variant === 'secondary'
+      ? colors.primary
+      : variant === 'gradient'
+        ? colors.onBrand
+        : variant === 'destructive'
+          ? colors.destructiveForeground
+          : colors.primaryForeground;
 
   const content = (
     <>

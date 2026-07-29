@@ -10,6 +10,7 @@ import {
   deleteDocument,
   deleteFolder,
   deleteTag,
+  getDocument,
   listDocuments,
   listFolders,
   listTags,
@@ -23,6 +24,13 @@ export const useDocuments = (params: DocumentListParams, enabled = true) =>
     queryKey: ['documents', params],
     queryFn: () => listDocuments(params),
     enabled,
+  });
+
+export const useDocument = (id: string, orgId?: string, enabled = true) =>
+  useQuery({
+    queryKey: ['document', id, orgId ?? null],
+    queryFn: () => getDocument(id, orgId),
+    enabled: enabled && id.length > 0,
   });
 
 export const useFolders = (orgId?: string, enabled = true) =>

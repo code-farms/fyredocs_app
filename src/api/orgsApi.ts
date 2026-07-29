@@ -14,13 +14,14 @@ export interface ApiOrg {
 
 type Envelope<T> = { success: boolean; message: string; data: T };
 
+/**
+ * List workspaces. Throws on failure — deliberately NOT swallowed to []:
+ * "no workspaces" and "couldn't load workspaces" must render differently
+ * (EmptyState vs ErrorState with retry).
+ */
 export const listOrgs = async (): Promise<ApiOrg[]> => {
-  try {
-    const res = await apiJson<Envelope<ApiOrg[]>>('/api/orgs');
-    return res.data ?? [];
-  } catch {
-    return [];
-  }
+  const res = await apiJson<Envelope<ApiOrg[]>>('/api/orgs');
+  return res.data ?? [];
 };
 
 export const createOrg = (name: string): Promise<ApiOrg> =>

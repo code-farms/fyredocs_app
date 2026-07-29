@@ -22,16 +22,16 @@ export const ToolStepper = ({ steps, activeIndex }: { steps: string[]; activeInd
                 className="h-7 w-7 items-center justify-center rounded-full"
                 style={{ backgroundColor: circleColor }}>
                 {state === 'done' ? (
-                  <Check size={15} color="#fff" />
+                  <Check size={15} color={colors.primaryForeground} />
                 ) : (
                   <Text
                     className="text-xs font-bold"
-                    style={{ color: state === 'current' ? '#fff' : colors.mutedForeground }}>
+                    style={{ color: state === 'current' ? colors.primaryForeground : colors.mutedForeground }}>
                     {i + 1}
                   </Text>
                 )}
               </View>
-              <Text numberOfLines={1} className="mt-1 text-[10px] font-medium" style={{ color: textColor }}>
+              <Text numberOfLines={1} className="mt-1 text-xs font-medium" style={{ color: textColor }}>
                 {label}
               </Text>
             </View>

@@ -2,6 +2,7 @@ import { Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { AlertCircle, Loader } from 'lucide-react-native';
 
 import { ScanPage } from '@/context/ScanSessionContext';
+import { HUD } from '@/theme/colors';
 
 /** Bottom thumbnail strip on the capture screen. */
 export const PageTray = ({
@@ -24,16 +25,16 @@ export const PageTray = ({
             <Image source={{ uri: page.uri }} className="h-full w-full" resizeMode="cover" />
             {page.uploadStatus === 'uploading' || page.uploadStatus === 'pending' ? (
               <View className="absolute inset-0 items-center justify-center bg-black/30">
-                <Loader size={14} color="#fff" />
+                <Loader size={14} color={HUD.white} />
               </View>
             ) : null}
             {page.uploadStatus === 'failed' ? (
               <View className="absolute inset-0 items-center justify-center bg-black/50">
-                <AlertCircle size={14} color="#f87171" />
+                <AlertCircle size={14} color={HUD.danger} />
               </View>
             ) : null}
           </View>
-          <Text className="mt-0.5 text-center text-[10px] text-white/80">{i + 1}</Text>
+          <Text className="mt-0.5 text-center text-xs text-white/80">{i + 1}</Text>
         </Pressable>
       ))}
     </ScrollView>

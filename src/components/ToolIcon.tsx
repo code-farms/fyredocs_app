@@ -28,6 +28,8 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 
+import { useColors } from '@/theme/colors';
+
 /** Maps the tool registry's `icon` strings to lucide components. */
 const ICONS: Record<string, LucideIcon> = {
   layers: Layers,
@@ -59,6 +61,7 @@ const ICONS: Record<string, LucideIcon> = {
 };
 
 export const ToolIcon = ({ name, size = 22, color }: { name: string; size?: number; color?: string }) => {
+  const colors = useColors();
   const Icon = ICONS[name] ?? FileText;
-  return <Icon size={size} color={color ?? '#a21caf'} />;
+  return <Icon size={size} color={color ?? colors.primary} />;
 };

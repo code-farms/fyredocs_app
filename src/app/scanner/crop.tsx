@@ -4,6 +4,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { RotateCw, ScanSearch, Undo2 } from 'lucide-react-native';
 
 import { useScanSession } from '@/context/ScanSessionContext';
+import { useColors } from '@/theme/colors';
 import { skiaAvailable } from '@/lib/scanner/enhanceEngine';
 import { CornerEditor } from '@/components/scanner/CornerEditor';
 import { Button } from '@/components/ui/Button';
@@ -12,6 +13,7 @@ import { DOC_SIZE_LABELS, Quad, classifyDocSize, fullImageQuad } from '@/lib/sca
 export default function CropScreen() {
   const { pageId } = useLocalSearchParams<{ pageId: string }>();
   const router = useRouter();
+  const colors = useColors();
   const { pages, updatePage } = useScanSession();
 
   const page = pages.find((p) => p.id === pageId);
@@ -73,23 +75,23 @@ export default function CropScreen() {
                 onPress={() => setRotation((r) => (((r + 90) % 360) as 0 | 90 | 180 | 270))}
                 hitSlop={8}
                 className="items-center active:opacity-60">
-                <RotateCw size={20} color="#C20FBD" />
-                <Text className="text-[10px] text-muted-foreground">{rotation}°</Text>
+                <RotateCw size={20} color={colors.primary} />
+                <Text className="text-xs text-muted-foreground">{rotation}°</Text>
               </Pressable>
               <Pressable
                 onPress={() => page.detected && setQuad(page.detected)}
                 disabled={!page.detected}
                 hitSlop={8}
                 className="items-center active:opacity-60">
-                <ScanSearch size={20} color={page.detected ? '#C20FBD' : '#94a3b8'} />
-                <Text className="text-[10px] text-muted-foreground">Detected</Text>
+                <ScanSearch size={20} color={page.detected ? colors.primary : colors.mutedForeground} />
+                <Text className="text-xs text-muted-foreground">Detected</Text>
               </Pressable>
               <Pressable
                 onPress={() => setQuad(fullImageQuad())}
                 hitSlop={8}
                 className="items-center active:opacity-60">
-                <Undo2 size={20} color="#C20FBD" />
-                <Text className="text-[10px] text-muted-foreground">Full</Text>
+                <Undo2 size={20} color={colors.primary} />
+                <Text className="text-xs text-muted-foreground">Full</Text>
               </Pressable>
             </View>
           </View>
