@@ -68,6 +68,40 @@ export const ToolOptionsPanel = ({ tool, value, onChange }: Props) => {
         </View>
       );
 
+    case 'image-export': {
+      // Keys mirror job-service's validatePdfToImageOptions (format/dpi) —
+      // same unenforced cross-file contract as every panel here.
+      const format = (value.format as string) ?? 'png';
+      const dpi = (value.dpi as string) ?? '150';
+      return (
+        <View>
+          <Label>Image format</Label>
+          <Segmented
+            value={format}
+            onChange={(v) => set({ format: v })}
+            options={[
+              { label: 'PNG', value: 'png' },
+              { label: 'JPG', value: 'jpg' },
+              { label: 'TIFF', value: 'tiff' },
+            ]}
+          />
+          <Label>Quality</Label>
+          <Segmented
+            value={dpi}
+            onChange={(v) => set({ dpi: v })}
+            options={[
+              { label: 'Standard (150 dpi)', value: '150' },
+              { label: 'High (300 dpi)', value: '300' },
+              { label: 'Print (600 dpi)', value: '600' },
+            ]}
+          />
+          <Text className="mt-2 text-xs text-muted-foreground">
+            Multi-page PDFs download as a ZIP of images; single pages come back as one image.
+          </Text>
+        </View>
+      );
+    }
+
     case 'split': {
       const mode = (value.mode as string) ?? 'all';
       return (

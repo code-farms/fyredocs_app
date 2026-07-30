@@ -245,7 +245,7 @@ export const TOOLS: Record<ToolId, ToolDefinition> = {
   'pdf-to-image': {
     id: 'pdf-to-image',
     name: 'PDF to Image',
-    description: 'Convert PDF pages to PNG images',
+    description: 'Convert PDF pages to PNG, JPG, or TIFF images',
     category: 'convert',
     icon: 'image',
     acceptedFileTypes: ['.pdf', 'application/pdf'],
@@ -255,9 +255,10 @@ export const TOOLS: Record<ToolId, ToolDefinition> = {
     route: '/pdf-to-image',
     navGroup: 'convert-from-pdf',
     navLabel: 'PDF to JPG',
-    keywords: ['jpg', 'jpeg', 'png', 'picture'],
+    keywords: ['jpg', 'jpeg', 'png', 'tiff', 'picture', 'export'],
     outputFormat: 'png',
-    optionsPanel: 'convert-info',
+    optionsPanel: 'image-export',
+    defaultOptions: { format: 'png', dpi: '150' },
     popular: true,
   },
   'pdf-to-ppt': {

@@ -37,6 +37,9 @@ export const HUD = {
   searching: '#facc15',
   /** Errors/destructive marks over imagery. */
   danger: '#f87171',
+  /** QR modules: always black-on-white (pair with HUD.white) — scanners need
+   *  fixed contrast polarity, so QR tiles never flip with the theme. */
+  qrDark: '#000000',
 } as const;
 
 export interface ThemeColors {

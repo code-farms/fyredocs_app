@@ -106,6 +106,7 @@ export type OptionsPanelId =
   | 'page-numbers'
   | 'scan'
   | 'metadata'
+  | 'image-export'
   | 'convert-info';
 
 export interface ToolDefinition {

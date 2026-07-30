@@ -128,13 +128,18 @@ export const normalizeOptions = (toolId: ToolId, options: ToolOptions) => {
         opacity: opts.opacity,
       };
     }
+    case 'pdf-to-image': {
+      // Keys mirror job-service's validatePdfToImageOptions. Always explicit:
+      // the backend defaults match, but implicit defaults drift silently.
+      const opts = options as { format?: string; dpi?: string };
+      return { format: opts.format || 'png', dpi: opts.dpi || '150' };
+    }
     // Tools with no options
     case 'merge':
     case 'repair-pdf':
     case 'flatten-pdf':
     case 'pdf-to-word':
     case 'pdf-to-excel':
-    case 'pdf-to-image':
     case 'pdf-to-ppt':
     case 'pdf-to-html':
     case 'pdf-to-text':

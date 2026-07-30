@@ -53,6 +53,17 @@ describe('normalizeOptions: scan-to-pdf margin', () => {
   });
 });
 
+describe('normalizeOptions: pdf-to-image', () => {
+  it('always sends explicit format and dpi (backend contract keys)', () => {
+    expect(norm('pdf-to-image', {})).toEqual({ format: 'png', dpi: '150' });
+    expect(norm('pdf-to-image', { format: 'tiff', dpi: '300' })).toEqual({
+      format: 'tiff',
+      dpi: '300',
+    });
+    expect(norm('pdf-to-image', { format: 'jpg' })).toEqual({ format: 'jpg', dpi: '150' });
+  });
+});
+
 describe('normalizeOptions: compress', () => {
   it("defaults quality to 'medium' (a real backend preset)", () => {
     expect(norm('compress', {})).toEqual({ quality: 'medium' });

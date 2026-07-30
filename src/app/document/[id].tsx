@@ -28,7 +28,9 @@ import { Heading, Text } from '@/components/ui/Typography';
  * - Phase 4/5 replace the placeholder preview tile with a real renderer and
  *   a Preview / Text (OCR) tab switch, and add a per-document tools row.
  * - Phase 3 adds folder/tag editing to the metadata rows.
- * - Phase 6 turns Share into a format-choosing bottom sheet.
+ * - Phase 6's Share & export sheet (images/email/print/share links) lives on
+ *   the LOCAL detail only — cloud bytes sit behind an expiring job URL, so
+ *   the path is "Download to device" first, then share from the library.
  * Today it ships only live actions: share/download (when the document has
  * bytes), rename, move to trash.
  */

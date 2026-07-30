@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { Archive, FileText, Pin, Plus, Star } from 'lucide-react-native';
+import {
+  Archive,
+  FileText,
+  Image as ImageIcon,
+  Link2,
+  Mail,
+  Pin,
+  Plus,
+  Printer,
+  Share2,
+  Star,
+} from 'lucide-react-native';
 
 import {
   useDocumentTagIds,
@@ -24,10 +35,14 @@ import { PromptModal } from '@/components/ui/PromptModal';
 import { Segmented } from '@/components/ui/Segmented';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Heading, Text } from '@/components/ui/Typography';
+import { composeEmail, mailAvailable } from '@/lib/mailer';
+import { printAvailable, printFile } from '@/lib/printing';
+import { ActionSheet } from '@/components/ui/ActionSheet';
 import { DocumentTextPanel } from '@/components/library/DocumentTextPanel';
 import { DocumentTools } from '@/components/library/DocumentTools';
 import { FolderPickerSheet } from '@/components/library/FolderPickerSheet';
 import { MetaRow } from '@/components/library/MetaRow';
+import { ShareLinkSheet } from '@/components/library/ShareLinkSheet';
 import { TagsEditorSheet } from '@/components/library/TagsEditorSheet';
 
 /**
@@ -82,6 +97,8 @@ export default function LibraryDocumentScreen() {
   const [moveOpen, setMoveOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareLinkOpen, setShareLinkOpen] = useState(false);
   const [view, setView] = useState<'preview' | 'text'>('preview');
 
   // Opening counts as "recent" — once per screen visit.
@@ -130,6 +147,46 @@ export default function LibraryDocumentScreen() {
       setSharing(false);
     }
   };
+
+  const onPrint = async () => {
+    try {
+      await printFile(toAbsoluteUri(document.filePath));
+    } catch {
+      // iOS rejects on dialog cancel too — only worth a toast if truly failed;
+      // cancel and failure are indistinguishable, so stay quiet.
+    }
+  };
+
+  const onEmail = async () => {
+    try {
+      await composeEmail({ subject: document.name, attachment: toAbsoluteUri(document.filePath) });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't open the email composer.");
+    }
+  };
+
+  // Share sheet: expo-sharing handles single files; PDFs also export as
+  // images via the pdf-to-image tool; print/email are feature-detected (new
+  // native modules — appear after the next dev-client rebuild).
+  const shareActions = [
+    { label: 'Share file', icon: Share2, onPress: () => void onShare() },
+    ...(document.fileType === 'pdf'
+      ? [
+          {
+            label: 'Share as images (PNG/JPG/TIFF)',
+            icon: ImageIcon,
+            onPress: () =>
+              router.push({
+                pathname: '/tool/[toolId]',
+                params: { toolId: 'pdf-to-image', docId: document.id },
+              }),
+          },
+        ]
+      : []),
+    ...(mailAvailable ? [{ label: 'Email', icon: Mail, onPress: () => void onEmail() }] : []),
+    ...(printAvailable ? [{ label: 'Print', icon: Printer, onPress: () => void onPrint() }] : []),
+    { label: 'Get share link (QR)', icon: Link2, onPress: () => setShareLinkOpen(true) },
+  ];
 
   const onTrash = () => {
     // No confirm: restorable from Files › Trash for 30 days.
@@ -247,10 +304,10 @@ export default function LibraryDocumentScreen() {
 
       <View className="mt-5 gap-3">
         <Button
-          title={sharing ? 'Preparing…' : 'Share'}
+          title={sharing ? 'Preparing…' : 'Share & export'}
           variant="gradient"
           loading={sharing}
-          onPress={() => void onShare()}
+          onPress={() => setShareOpen(true)}
         />
         <Button title="Rename" variant="outline" onPress={() => setRenameOpen(true)} />
         <Button title="Move to folder" variant="outline" onPress={() => setMoveOpen(true)} />
@@ -305,6 +362,21 @@ export default function LibraryDocumentScreen() {
       ) : null}
 
       {tagsOpen ? <TagsEditorSheet visible onClose={() => setTagsOpen(false)} documentId={document.id} /> : null}
+
+      <ActionSheet
+        visible={shareOpen}
+        onClose={() => setShareOpen(false)}
+        title="Share & export"
+        subtitle={
+          !mailAvailable || !printAvailable
+            ? 'Email and printing arrive with the next app update.'
+            : undefined
+        }
+        actions={shareActions}
+      />
+      {shareLinkOpen ? (
+        <ShareLinkSheet visible onClose={() => setShareLinkOpen(false)} doc={document} />
+      ) : null}
     </ScrollView>
   );
 }
