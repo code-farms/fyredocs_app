@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Download, FileText, UploadCloud, X } from 'lucide-react-native';
 
 import { getPopularTools, getToolById } from '@/config/tools';
@@ -12,11 +13,18 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ProgressBar } from '@/components/ProgressBar';
 import { ToolOptionsPanel } from '@/components/options/ToolOptionsPanel';
+import { useAuth } from '@/auth/authContext';
+import { useActiveOrg } from '@/context/ActiveOrgContext';
+import { useLocalDocument } from '@/hooks/useLibrary';
+import { toAbsoluteUri } from '@/lib/library/files';
+import { stripExtension } from '@/lib/library/ids';
+import { linkServerDocument, saveJobResultToLibrary } from '@/lib/library/importers';
 import { captureImage, isImageTool, pickDocuments, pickImages } from '@/lib/filePicker';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { useJob } from '@/hooks/useJob';
 import { downloadAndShare } from '@/lib/download';
 import { formatBytes } from '@/lib/format';
+import { toast } from '@/lib/toast';
 import { useColors, withAlpha } from '@/theme/colors';
 
 /**
@@ -37,15 +45,19 @@ type Phase = 'select' | 'configure' | 'uploading' | 'processing' | 'complete';
 const STEPS = ['Files', 'Process', 'Done'];
 
 export default function ToolScreen() {
-  const { toolId } = useLocalSearchParams<{ toolId: string }>();
+  const { toolId, docId } = useLocalSearchParams<{ toolId: string; docId?: string }>();
   const router = useRouter();
   const colors = useColors();
+  const queryClient = useQueryClient();
+  const { isAuthenticated } = useAuth();
+  const { activeOrgId } = useActiveOrg();
   const tool = getToolById(toolId as ToolId);
 
   const [files, setFiles] = useState<PickedFile[]>([]);
   const [options, setOptions] = useState<ToolOptions>((tool?.defaultOptions as ToolOptions) ?? {});
   const [phase, setPhase] = useState<Phase>('select');
   const [downloading, setDownloading] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const upload = useFileUpload();
   const job = useJob({
@@ -55,6 +67,35 @@ export default function ToolScreen() {
       Alert.alert('Job failed', msg);
     },
   });
+
+  // ?docId= preloads a library document (the Tools row on local detail).
+  // One-shot: the guard survives failure paths so the screen degrades to
+  // the normal picker instead of retrying a broken preload every render.
+  const preload = useLocalDocument(docId ?? '');
+  const seededRef = useRef(false);
+  useEffect(() => {
+    if (!docId || !tool || seededRef.current || preload.isLoading) return;
+    seededRef.current = true;
+    const doc = preload.data;
+    if (!doc || doc.trashedAt !== null) {
+      toast.error("Couldn't load that document — pick a file instead.");
+      return;
+    }
+    if (!tool.acceptedFileTypes.includes(`.${doc.fileType}`)) {
+      toast.error(`${tool.name} doesn't accept .${doc.fileType} files.`);
+      return;
+    }
+    const picked: PickedFile = {
+      uri: toAbsoluteUri(doc.filePath),
+      name: `${doc.name}.${doc.fileType}`,
+      size: doc.fileSize,
+      mimeType: doc.mimeType ?? 'application/pdf',
+    };
+    // Deferred a tick so the seed doesn't cascade into the mount render
+    // (scanner/index.tsx precedent for the set-state-in-effect rule).
+    const t = setTimeout(() => setFiles((prev) => (prev.length > 0 ? prev : [picked])), 0);
+    return () => clearTimeout(t);
+  }, [docId, tool, preload.isLoading, preload.data]);
 
   const accent = useMemo(
     () => (tool ? colors.category[getNavGroupMeta(tool.navGroup).categoryKey] : colors.primary),
@@ -120,6 +161,34 @@ export default function ToolScreen() {
     setFiles([]);
     setOptions((tool.defaultOptions as ToolOptions) ?? {});
     setPhase('select');
+  };
+
+  /** Saves the result to the device library (mirrors the scanner's flow —
+   *  guests included) and lands on the new document. Failure keeps the
+   *  screen so Save can be retried until the result expires. */
+  const saveToDevice = async () => {
+    const currentJob = job.job;
+    const result = currentJob?.result;
+    if (!currentJob || !result) return;
+    setSaving(true);
+    const orgId = activeOrgId ?? undefined;
+    try {
+      const name = stripExtension(result.fileName);
+      const doc = await saveJobResultToLibrary(result, name, {
+        source: 'tool',
+        jobId: currentJob.id,
+        orgId,
+      });
+      if (isAuthenticated) {
+        void linkServerDocument(doc.id, currentJob.id, name, orgId);
+      }
+      void queryClient.invalidateQueries({ queryKey: ['library'] });
+      router.replace({ pathname: '/library/[id]', params: { id: doc.id } });
+    } catch {
+      toast.error("Couldn't save to this device — check your connection and try again.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   const actionLabel = tool.actionLabel?.(files.length) ?? `Run ${tool.name}`;
@@ -253,13 +322,19 @@ export default function ToolScreen() {
               </View>
               <View className="mt-5 gap-3">
                 <Button
-                  title={downloading ? 'Preparing…' : 'Download / Share'}
+                  title={saving ? 'Saving…' : 'Save to device'}
                   variant="gradient"
+                  loading={saving}
+                  onPress={() => void saveToDevice()}
+                />
+                <Button
+                  title={downloading ? 'Preparing…' : 'Share'}
+                  variant="outline"
                   loading={downloading}
-                  icon={<Download size={18} color={colors.onBrand} />}
+                  icon={<Download size={18} color={colors.primary} />}
                   onPress={onDownload}
                 />
-                <Button title="Do another" variant="outline" onPress={restart} />
+                <Button title="Do another" variant="ghost" onPress={restart} />
               </View>
             </Card>
 

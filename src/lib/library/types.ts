@@ -12,7 +12,7 @@
  *   changes on every install/update, so absolute URIs must never be persisted.
  */
 
-export type DocumentSource = 'scan' | 'import' | 'cloud-download';
+export type DocumentSource = 'scan' | 'import' | 'cloud-download' | 'tool';
 
 export interface LocalDocument {
   id: string;

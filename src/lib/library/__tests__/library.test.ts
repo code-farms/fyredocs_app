@@ -5,7 +5,7 @@
  * detection, naming helpers, row mappers, and schema sanity.
  */
 
-import { duplicateName, newId, stripExtension } from '../ids';
+import { duplicateName, fileKindFromName, newId, stripExtension } from '../ids';
 import {
   buildFolderSubtree,
   buildListDocuments,
@@ -171,6 +171,23 @@ describe('ids helpers', () => {
     expect(duplicateName('Report (copy)', ['report (COPY)', 'Report (copy 2)'])).toBe('Report (copy 3)');
   });
 
+  it('fileKindFromName maps known extensions, normalizes jpeg, falls back to pdf', () => {
+    expect(fileKindFromName('report.pdf')).toEqual({ fileType: 'pdf', mimeType: 'application/pdf' });
+    expect(fileKindFromName('out.DOCX')).toEqual({
+      fileType: 'docx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    });
+    expect(fileKindFromName('photo.jpeg')).toEqual({ fileType: 'jpg', mimeType: 'image/jpeg' });
+    expect(fileKindFromName('a.tar.gz')).toEqual({
+      fileType: 'gz',
+      mimeType: 'application/octet-stream',
+    });
+    expect(fileKindFromName('no-extension')).toEqual({
+      fileType: 'pdf',
+      mimeType: 'application/pdf',
+    });
+  });
+
   it('stripExtension removes only the final extension', () => {
     expect(stripExtension('scan.pdf')).toBe('scan');
     expect(stripExtension('archive.tar.gz')).toBe('archive.tar');
@@ -225,6 +242,8 @@ describe('schema', () => {
       expect(ddl).toContain(`CREATE TABLE ${table}`);
     }
     expect(ddl).toContain('server_id      TEXT UNIQUE');
+    // Phase 4: tool outputs save as first-class library rows.
+    expect(ddl).toContain("source IN ('scan','import','cloud-download','tool')");
     expect(ddl).toContain('ON DELETE SET NULL');
     expect(ddl).toContain('idx_documents_name');
   });

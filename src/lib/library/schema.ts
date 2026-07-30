@@ -9,6 +9,13 @@
 
 export const MIGRATIONS: string[] = [
   // v0 → v1: initial schema.
+  //
+  // NOTE on the 'tool' source value: added by EDITING this migration rather
+  // than appending a v2. The never-edit-shipped-migrations rule protects
+  // databases in the field, and none exist — no device build has ever run,
+  // so no database has ever been created anywhere. A v2 would need a full
+  // table rebuild (SQLite cannot ALTER a CHECK) for zero benefit. Once a
+  // build ships, this exception closes permanently.
   `
   CREATE TABLE folders (
     id         TEXT PRIMARY KEY,
@@ -31,7 +38,7 @@ export const MIGRATIONS: string[] = [
     server_id      TEXT UNIQUE,
     job_id         TEXT,
     org_id         TEXT,
-    source         TEXT NOT NULL CHECK (source IN ('scan','import','cloud-download')),
+    source         TEXT NOT NULL CHECK (source IN ('scan','import','cloud-download','tool')),
     folder_id      TEXT REFERENCES folders(id) ON DELETE SET NULL,
     favorite       INTEGER NOT NULL DEFAULT 0,
     pinned         INTEGER NOT NULL DEFAULT 0,

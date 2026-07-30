@@ -39,6 +39,12 @@ export interface PageEnhancement {
   /** −1..1, cool → warm. */
   whiteBalance: number;
   noiseReduction: boolean;
+  /**
+   * Horizontal mirror, baked as an image pre-pass (not a shader uniform).
+   * CAUTION: corners detected on the unflipped pixels must be mirrored with
+   * quad.mirrorQuadH at submit time — see review.tsx createPdf.
+   */
+  flipH: boolean;
   shadowRemoval: boolean;
   backgroundClean: boolean;
   /** Geometry-only: insets the crop quad — never touches pixels. */
@@ -53,6 +59,7 @@ export const defaultEnhancement = (): PageEnhancement => ({
   saturation: 0,
   whiteBalance: 0,
   noiseReduction: false,
+  flipH: false,
   shadowRemoval: false,
   backgroundClean: false,
   borderCleanup: false,
@@ -188,6 +195,7 @@ export const isNeutralEnhancement = (e: PageEnhancement): boolean =>
   e.saturation === 0 &&
   e.whiteBalance === 0 &&
   !e.noiseReduction &&
+  !e.flipH &&
   !e.shadowRemoval &&
   !e.backgroundClean;
 

@@ -14,7 +14,7 @@ export default function CropScreen() {
   const { pageId } = useLocalSearchParams<{ pageId: string }>();
   const router = useRouter();
   const colors = useColors();
-  const { pages, updatePage } = useScanSession();
+  const { pages, applyCrop } = useScanSession();
 
   const page = pages.find((p) => p.id === pageId);
   const [quad, setQuad] = useState<Quad>(() => page?.corners ?? page?.detected ?? fullImageQuad());
@@ -33,8 +33,9 @@ export default function CropScreen() {
     );
   }
 
+  // applyCrop (not updatePage) so the commit lands in the undo history.
   const save = () => {
-    updatePage(page.id, {
+    applyCrop(page.id, {
       corners: quad,
       rotation,
       detectedSize: classifyDocSize(quad, page.width, page.height),
@@ -45,7 +46,7 @@ export default function CropScreen() {
   // Same commit, but lands on the enhance editor instead of back on review —
   // replace (not push) so backing out of enhance skips this crop screen.
   const saveAndEnhance = () => {
-    updatePage(page.id, {
+    applyCrop(page.id, {
       corners: quad,
       rotation,
       detectedSize: classifyDocSize(quad, page.width, page.height),

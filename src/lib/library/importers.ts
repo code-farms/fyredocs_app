@@ -11,37 +11,45 @@ import { findDocumentByJob, updateDocument as updateServerDocument, type ApiDocu
 import type { JobResult } from '@/types';
 
 import { docRelPath, downloadToLibrary } from './files';
-import { newId, stripExtension } from './ids';
+import { fileKindFromName, newId, stripExtension } from './ids';
 import * as store from './store';
-import type { LocalDocument } from './types';
+import type { DocumentSource, LocalDocument } from './types';
 
 /**
- * Saves a finished scan job's PDF to the device. Bytes land in the library
- * dir BEFORE the row is inserted — on any failure the store is untouched
- * and the caller can retry (the job download URL stays valid until
- * result.expiresAt).
+ * Saves any finished job's output file to the device. Bytes land in the
+ * library dir BEFORE the row is inserted — on any failure the store is
+ * untouched and the caller can retry (the job download URL stays valid
+ * until result.expiresAt). File type/mime derive from the result's name
+ * (converts produce docx/zip/txt/… — all are legal library rows).
  */
-export const saveScanToLibrary = async (
+export const saveJobResultToLibrary = async (
   result: JobResult,
   docName: string,
-  opts: { jobId: string; orgId?: string }
+  opts: { source: DocumentSource; jobId: string; orgId?: string }
 ): Promise<LocalDocument> => {
   const id = newId();
-  const fileType = 'pdf';
+  const { fileType, mimeType } = fileKindFromName(result.fileName);
   const relPath = docRelPath(id, fileType);
   const size = await downloadToLibrary(result.downloadUrl, relPath);
   return store.createDocument({
     id,
     name: docName.trim() || stripExtension(result.fileName),
     fileType,
-    mimeType: 'application/pdf',
+    mimeType,
     fileSize: size || result.fileSize || 0,
     filePath: relPath,
-    source: 'scan',
+    source: opts.source,
     jobId: opts.jobId,
     orgId: opts.orgId,
   });
 };
+
+/** Scan-flow wrapper — kept so review.tsx/useLibrary read naturally. */
+export const saveScanToLibrary = (
+  result: JobResult,
+  docName: string,
+  opts: { jobId: string; orgId?: string }
+): Promise<LocalDocument> => saveJobResultToLibrary(result, docName, { ...opts, source: 'scan' });
 
 /**
  * "Download to device" for a cloud document. Upserts on serverId: a repeat

@@ -5,8 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { format } from 'date-fns';
 import {
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
+  LayoutGrid,
   Crop,
   Plus,
   Trash2,
@@ -20,7 +19,7 @@ import { useActiveOrg } from '@/context/ActiveOrgContext';
 import { linkServerDocument, saveScanToLibrary } from '@/lib/library/importers';
 import { skiaAvailable } from '@/lib/scanner/enhanceEngine';
 import { FILTER_LABELS, isNeutralEnhancement } from '@/lib/scanner/filters';
-import { DOC_SIZE_LABELS, DocSize, fullImageQuad, insetQuad } from '@/lib/scanner/quad';
+import { DOC_SIZE_LABELS, DocSize, fullImageQuad, insetQuad, mirrorQuadH } from '@/lib/scanner/quad';
 import { toast } from '@/lib/toast';
 import { Badge } from '@/components/ui/Badge';
 import { Segmented } from '@/components/ui/Segmented';
@@ -43,9 +42,10 @@ export default function ReviewScreen() {
   const queryClient = useQueryClient();
   const { isAuthenticated } = useAuth();
   const { activeOrgId } = useActiveOrg();
-  const { pages, removePage, movePage, retryUpload, clear } = useScanSession();
+  const { pages, removePage, retryUpload, clear } = useScanSession();
 
   const [pageSize, setPageSize] = useState<DocSize>('auto');
+  const [margin, setMargin] = useState<'none' | 'small' | 'normal' | 'large'>('none');
   const [enhance, setEnhance] = useState<Enhance>('none');
   const [ocr, setOcr] = useState(false);
   const [language, setLanguage] = useState('eng');
@@ -100,10 +100,15 @@ export default function ReviewScreen() {
       return;
     }
     const effectiveSize = pageSize === 'auto' ? suggestedSize : pageSize;
+    // The uploadId choice and the corner transform must agree — factored so
+    // they can never diverge: a page whose flipped bake failed ships the
+    // UNflipped original, and its corners must then stay unmirrored.
+    const usesEnhanced = (p: ScanPage) => p.enhancedUploadStatus === 'uploaded' && !!p.enhancedUploadId;
     const options: ScanToPdfOptions = {
       ocr,
       ...(ocr ? { language } : {}),
       pageSize: effectiveSize,
+      ...(margin !== 'none' ? { margin } : {}),
       // With on-device filters the pixels are already graded before upload —
       // the backend must not enhance again. The wire field stays for
       // compatibility (and carries the legacy choice in Expo Go).
@@ -117,6 +122,11 @@ export default function ReviewScreen() {
         // frame, which trims the residual background sliver.
         if (p.enhancement?.borderCleanup) {
           corners = insetQuad(corners ?? fullImageQuad(), 0.02);
+        }
+        // flipH bakes mirrored pixels — corners detected on the unflipped
+        // image must mirror WITH them, but only when the bake actually ships.
+        if (p.enhancement?.flipH && usesEnhanced(p) && corners) {
+          corners = mirrorQuadH(corners);
         }
         return {
           ...(corners ? { corners } : {}),
@@ -239,6 +249,8 @@ export default function ReviewScreen() {
         </View>
       </View>
 
+      {/* Reordering moved to the drag grid in /scanner/pages — rows keep only
+          the highest-frequency actions. */}
       <View className="items-center justify-between py-0.5">
         {skiaAvailable ? (
           <IconButton
@@ -250,13 +262,6 @@ export default function ReviewScreen() {
           />
         ) : null}
         <IconButton
-          icon={ChevronUp}
-          label={`Move page ${index + 1} up`}
-          size="sm"
-          disabled={index === 0}
-          onPress={() => movePage(page.id, -1)}
-        />
-        <IconButton
           icon={Trash2}
           label={`Remove page ${index + 1}`}
           size="sm"
@@ -266,13 +271,6 @@ export default function ReviewScreen() {
               (ok) => ok && removePage(page.id)
             )
           }
-        />
-        <IconButton
-          icon={ChevronDown}
-          label={`Move page ${index + 1} down`}
-          size="sm"
-          disabled={index === pages.length - 1}
-          onPress={() => movePage(page.id, 1)}
         />
       </View>
     </View>
@@ -284,6 +282,15 @@ export default function ReviewScreen() {
       <ScrollView className="flex-1 bg-background" contentContainerClassName="px-4 pb-12 pt-4">
         {phase === 'review' && (
           <>
+            <View className="mb-3">
+              <Button
+                title="Edit pages"
+                variant="outline"
+                icon={<LayoutGrid size={16} color={colors.primary} />}
+                onPress={() => router.push('/scanner/pages')}
+              />
+            </View>
+
             {pages.map(renderPage)}
 
             <Pressable
@@ -306,6 +313,25 @@ export default function ReviewScreen() {
                 { label: 'ID card', value: 'id' },
               ]}
             />
+
+            <Text variant="body" className="mb-2 mt-4 font-medium">
+              Margins
+            </Text>
+            <Segmented
+              value={margin}
+              onChange={setMargin}
+              options={[
+                { label: 'None', value: 'none' },
+                { label: 'Small', value: 'small' },
+                { label: 'Normal', value: 'normal' },
+                { label: 'Large', value: 'large' },
+              ]}
+            />
+            {margin !== 'none' && pageSize === 'auto' && suggestedSize === 'auto' ? (
+              <Text variant="caption" tone="muted" className="mt-1.5">
+                Margins need a fixed page size — pick A4, Letter, or ID card.
+              </Text>
+            ) : null}
 
             {skiaAvailable ? (
               // On-device filters replaced the backend enhance modes: each

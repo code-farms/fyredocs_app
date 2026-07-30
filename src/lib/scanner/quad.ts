@@ -42,6 +42,20 @@ export const clampQuad = (q: Quad): Quad => ({
 const dist = (a: QuadPoint, b: QuadPoint) => Math.hypot(b.x - a.x, b.y - a.y);
 
 /**
+ * Mirrors a quad across the vertical axis, preserving TL/TR/BR/BL role
+ * order: x coordinates flip AND the left/right corner roles swap (tl↔tr,
+ * bl↔br), so the quad stays correctly ordered against a horizontally
+ * flipped image. Used when a page's enhancement bakes flipH — the corners
+ * were detected on the UNflipped pixels and must follow the mirror.
+ */
+export const mirrorQuadH = (q: Quad): Quad => ({
+  tl: { x: 1 - q.tr.x, y: q.tr.y },
+  tr: { x: 1 - q.tl.x, y: q.tl.y },
+  br: { x: 1 - q.bl.x, y: q.bl.y },
+  bl: { x: 1 - q.br.x, y: q.br.y },
+});
+
+/**
  * Shrinks a quad toward its centroid by `fraction` of each corner's distance.
  * Border cleanup uses this instead of touching pixels: pulling the crop in by
  * ~2% removes the dark sliver of background that survives edge detection.

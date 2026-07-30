@@ -235,11 +235,21 @@ export const renderFiltered = (
   const h = image.height();
   const long = Math.max(w, h);
 
+  // Flip is an input pre-pass ON PURPOSE (not a canvas CTM under drawPaint):
+  // mirroring the pixels first means the illumination estimate below is built
+  // from the already-flipped image, so every later coordinate agrees.
+  const oriented = enhancement.flipH ? renderMirroredH(image) : image;
+  if (!oriented) return null;
+
   // Noise reduction is a gentle pre-blur of the input itself.
   const base = enhancement.noiseReduction
-    ? renderResized(image, w, h, Math.max(0.5, long * NOISE_SIGMA_FRAC))
-    : image;
-  if (!base) return null;
+    ? renderResized(oriented, w, h, Math.max(0.5, long * NOISE_SIGMA_FRAC))
+    : oriented;
+  if (!base) {
+    if (oriented !== image) oriented.dispose();
+    return null;
+  }
+  if (base !== oriented && oriented !== image) oriented.dispose();
 
   const background = needsBackground(enhancement) ? makeBackgroundImage(base) : null;
 
@@ -280,6 +290,23 @@ export const renderFiltered = (
   }
 };
 
+/** Horizontal mirror of an image into a fresh snapshot. */
+const renderMirroredH = (image: SkImage): SkImage | null => {
+  const { Skia } = getSkiaModule();
+  const w = image.width();
+  const h = image.height();
+  const surface = makeSurface(w, h);
+  if (!surface) return null;
+  const canvas = surface.getCanvas();
+  canvas.scale(-1, 1);
+  canvas.translate(-w, 0);
+  canvas.drawImageRect(image, Skia.XYWHRect(0, 0, w, h), Skia.XYWHRect(0, 0, w, h), Skia.Paint());
+  const snapshot = surface.makeImageSnapshot();
+  const detached = snapshot.makeNonTextureImage() ?? snapshot;
+  surface.dispose();
+  return detached;
+};
+
 export interface BakedImage {
   uri: string;
   width: number;
@@ -299,7 +326,6 @@ export const exportFilteredJpeg = async (
   auto: AutoEnhanceParams | undefined
 ): Promise<BakedImage | null> => {
   if (!skiaMod) return null;
-  const { ImageFormat } = skiaMod;
 
   const fullRes = await loadImage(uri);
   if (!fullRes) return null;
@@ -312,23 +338,52 @@ export const exportFilteredJpeg = async (
     filtered = renderFiltered(working, enhancement, auto);
     if (!filtered) return null;
 
-    const base64 = filtered.encodeToBase64(ImageFormat.JPEG, 92);
-    if (!base64) return null;
-
-    const outUri = `${FileSystem.cacheDirectory}enhanced_${pageId}_${Date.now()}.jpg`;
-    await FileSystem.writeAsStringAsync(outUri, base64, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
-    const info = await FileSystem.getInfoAsync(outUri);
-    return {
-      uri: outUri,
-      width: filtered.width(),
-      height: filtered.height(),
-      size: info.exists && typeof info.size === 'number' ? info.size : 0,
-    };
+    return await encodeJpegToCache(filtered, `enhanced_${pageId}_${Date.now()}.jpg`);
   } finally {
     filtered?.dispose();
     if (working && working !== fullRes) working.dispose();
     fullRes.dispose();
+  }
+};
+
+/** Encodes an SkImage as JPEG into the cache dir; shared bake/export tail. */
+const encodeJpegToCache = async (image: SkImage, fileName: string): Promise<BakedImage | null> => {
+  const { ImageFormat } = getSkiaModule();
+  const base64 = image.encodeToBase64(ImageFormat.JPEG, 92);
+  if (!base64) return null;
+
+  const outUri = `${FileSystem.cacheDirectory}${fileName}`;
+  await FileSystem.writeAsStringAsync(outUri, base64, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+  const info = await FileSystem.getInfoAsync(outUri);
+  return {
+    uri: outUri,
+    width: image.width(),
+    height: image.height(),
+    size: info.exists && typeof info.size === 'number' ? info.size : 0,
+  };
+};
+
+/**
+ * Renders a blank white page (A4 aspect at ~150dpi by default) into the
+ * cache dir — the "Add blank page" source in the page editor. Null when
+ * Skia is unavailable (the UI hides the affordance in Expo Go).
+ */
+export const makeBlankPageJpeg = async (w = 1240, h = 1754): Promise<BakedImage | null> => {
+  if (!skiaMod) return null;
+  const { Skia } = skiaMod;
+  const surface = makeSurface(w, h);
+  if (!surface) return null;
+  const paint = Skia.Paint();
+  paint.setColor(Skia.Color('white'));
+  surface.getCanvas().drawPaint(paint);
+  const snapshot = surface.makeImageSnapshot();
+  const image = snapshot.makeNonTextureImage() ?? snapshot;
+  surface.dispose();
+  try {
+    return await encodeJpegToCache(image, `blank_${Date.now()}.jpg`);
+  } finally {
+    image.dispose();
   }
 };

@@ -6,13 +6,19 @@ import { PickedFile } from '@/types';
 import { initUpload, putPart, completeUpload, readFileBlob, refreshPartUrls } from '@/api/uploadClient';
 import { suggestAutoRotation } from '@/lib/scanner/autoRotate';
 import { detectEdges } from '@/lib/scanner/detect';
-import { computeAutoParams, exportFilteredJpeg, skiaAvailable } from '@/lib/scanner/enhanceEngine';
+import {
+  computeAutoParams,
+  exportFilteredJpeg,
+  makeBlankPageJpeg,
+  skiaAvailable,
+} from '@/lib/scanner/enhanceEngine';
 import {
   AutoEnhanceParams,
   PageEnhancement,
   defaultEnhancement,
   isNeutralEnhancement,
 } from '@/lib/scanner/filters';
+import { reconcileSnapshot, takeSnapshot, type PagesSnapshot } from '@/lib/scanner/pagesHistory';
 import { DocSize, Quad, classifyDocSize } from '@/lib/scanner/quad';
 
 /**
@@ -74,12 +80,31 @@ interface ScanSessionValue {
   addCapture: (uri: string, opts?: AddCaptureOptions) => Promise<void>;
   removePage: (id: string) => void;
   movePage: (id: string, direction: -1 | 1) => void;
+  /** Drag-reorder: moves the page at `from` to `to` (splice semantics). */
+  reorderPages: (from: number, to: number) => void;
+  /** Quick 90° step; positive = clockwise. */
+  rotatePage: (id: string, delta: 90 | -90) => void;
+  /** Toggles the horizontal-mirror bake (Skia builds only). */
+  flipPage: (id: string) => void;
+  /** Inserts a copy after the original — same uploads, no re-upload. */
+  duplicatePage: (id: string) => void;
+  /** Appends a white A4 page (Skia builds only). */
+  addBlankPage: () => Promise<void>;
+  /** History-pushing commit for crop-screen edits. */
+  applyCrop: (id: string, patch: Pick<ScanPage, 'corners' | 'rotation' | 'detectedSize'>) => void;
   updatePage: (id: string, patch: Partial<ScanPage>) => void;
   retryUpload: (id: string) => void;
   /** Sets a page's enhancement and re-bakes/re-uploads it in the background. */
   applyEnhancement: (id: string, enhancement: PageEnhancement) => void;
   /** Applies one enhancement to every page (bakes run sequentially). */
   applyEnhancementToAll: (enhancement: PageEnhancement) => void;
+  undo: () => void;
+  redo: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  /** When set, the next capture REPLACES this page instead of appending. */
+  replaceTargetId: string | null;
+  setReplaceTarget: (id: string | null) => void;
   clear: () => void;
 }
 
@@ -97,6 +122,39 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     pagesRef.current = pages;
   }, [pages]);
+
+  // ── Undo/redo + deferred file lifetime ─────────────────────────────────────
+  //
+  // History snapshots capture USER INTENT only (see pagesHistory.ts) and
+  // restore against live objects, so background uploads/bakes are never
+  // rolled back. Deleted/replaced pages park in the graveyard — their files
+  // stay on disk so undo can resurrect them; clear() is the single point
+  // that actually deletes bytes.
+  const graveyardRef = useRef(new Map<string, ScanPage>());
+  const pastRef = useRef<PagesSnapshot[]>([]);
+  const futureRef = useRef<PagesSnapshot[]>([]);
+  // Extra session-created files (blank pages) that clear() must delete.
+  const sessionFilesRef = useRef(new Set<string>());
+  // Stack depths published as state: canUndo/canRedo must not read the
+  // refs during render, so every ref mutation ends with syncHistDepth().
+  const [histDepth, setHistDepth] = useState({ past: 0, future: 0 });
+  const [replaceTargetId, setReplaceTargetId] = useState<string | null>(null);
+  const replaceTargetRef = useRef<string | null>(null);
+
+  const MAX_HISTORY = 25;
+
+  const syncHistDepth = useCallback(() => {
+    setHistDepth({ past: pastRef.current.length, future: futureRef.current.length });
+  }, []);
+
+  /** Push CURRENT state onto the past stack. Call from handler bodies only
+   *  (never inside a setState updater — StrictMode double-invokes those). */
+  const pushHistory = useCallback(() => {
+    pastRef.current.push(takeSnapshot(pagesRef.current));
+    if (pastRef.current.length > MAX_HISTORY) pastRef.current.shift();
+    futureRef.current = [];
+    syncHistDepth();
+  }, [syncHistDepth]);
 
   const updatePage = useCallback((id: string, patch: Partial<ScanPage>) => {
     setPages((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
@@ -216,6 +274,7 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
 
   const applyEnhancement = useCallback(
     (id: string, enhancement: PageEnhancement) => {
+      pushHistory();
       updatePage(id, {
         enhancement,
         enhancedUri: undefined,
@@ -224,11 +283,12 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
       });
       bakeAndUpload(id, enhancement);
     },
-    [updatePage, bakeAndUpload]
+    [pushHistory, updatePage, bakeAndUpload]
   );
 
   const applyEnhancementToAll = useCallback(
     (enhancement: PageEnhancement) => {
+      pushHistory();
       const ids = pagesRef.current.map((p) => p.id);
       setPages((prev) =>
         prev.map((p) => ({
@@ -241,8 +301,126 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
       );
       ids.forEach((id) => bakeAndUpload(id, enhancement));
     },
-    [bakeAndUpload]
+    [pushHistory, bakeAndUpload]
   );
+
+  // ── Undo / redo ────────────────────────────────────────────────────────────
+
+  /** Restores a snapshot: reconciles intent against live/graveyard pages,
+   *  updates the graveyard membership, and re-bakes what changed. */
+  const applySnapshot = useCallback(
+    (snap: PagesSnapshot) => {
+      const { next, buried, resurrected, rebakeIds } = reconcileSnapshot(
+        snap,
+        pagesRef.current,
+        graveyardRef.current
+      );
+      for (const page of buried) graveyardRef.current.set(page.id, page);
+      for (const page of resurrected) graveyardRef.current.delete(page.id);
+      setPages(next);
+      for (const id of rebakeIds) {
+        const restored = next.find((p) => p.id === id);
+        if (restored?.enhancement) {
+          updatePage(id, {
+            enhancedUri: undefined,
+            enhancedUploadId: undefined,
+            enhancedUploadStatus: undefined,
+          });
+          bakeAndUpload(id, restored.enhancement, restored.autoParams);
+        }
+      }
+    },
+    [updatePage, bakeAndUpload]
+  );
+
+  const undo = useCallback(() => {
+    const snap = pastRef.current.pop();
+    if (!snap) return;
+    futureRef.current.push(takeSnapshot(pagesRef.current));
+    applySnapshot(snap);
+    syncHistDepth();
+  }, [applySnapshot, syncHistDepth]);
+
+  const redo = useCallback(() => {
+    const snap = futureRef.current.pop();
+    if (!snap) return;
+    pastRef.current.push(takeSnapshot(pagesRef.current));
+    applySnapshot(snap);
+    syncHistDepth();
+  }, [applySnapshot, syncHistDepth]);
+
+  // ── Page-editor operations ─────────────────────────────────────────────────
+
+  const reorderPages = useCallback(
+    (from: number, to: number) => {
+      const count = pagesRef.current.length;
+      if (from === to || from < 0 || to < 0 || from >= count || to >= count) return;
+      pushHistory();
+      setPages((prev) => {
+        const next = [...prev];
+        const [moved] = next.splice(from, 1);
+        next.splice(to, 0, moved);
+        return next;
+      });
+    },
+    [pushHistory]
+  );
+
+  const rotatePage = useCallback(
+    (id: string, delta: 90 | -90) => {
+      const page = pagesRef.current.find((p) => p.id === id);
+      if (!page) return;
+      pushHistory();
+      const rotation = (((page.rotation + delta) % 360) + 360) % 360;
+      updatePage(id, { rotation: rotation as ScanPage['rotation'] });
+    },
+    [pushHistory, updatePage]
+  );
+
+  const flipPage = useCallback(
+    (id: string) => {
+      const page = pagesRef.current.find((p) => p.id === id);
+      if (!page || !skiaAvailable) return;
+      const enhancement = { ...(page.enhancement ?? defaultEnhancement()), flipH: !(page.enhancement?.flipH ?? false) };
+      applyEnhancement(id, enhancement); // pushes history itself
+    },
+    [applyEnhancement]
+  );
+
+  const duplicatePage = useCallback(
+    (id: string) => {
+      const index = pagesRef.current.findIndex((p) => p.id === id);
+      if (index < 0) return;
+      pushHistory();
+      pageCounter += 1;
+      const copyId = `scan-${Date.now()}-${pageCounter}`;
+      setPages((prev) => {
+        const source = prev.find((p) => p.id === id);
+        if (!source) return prev;
+        // Same uri/uploadId/enhancedUploadId on purpose: the backend accepts
+        // repeated uploadIds in a job, so a duplicate costs nothing. Files
+        // are shared — clear() dedupes deletions by uri.
+        const copy: ScanPage = { ...source, id: copyId };
+        const next = [...prev];
+        next.splice(index + 1, 0, copy);
+        return next;
+      });
+    },
+    [pushHistory]
+  );
+
+  const applyCrop = useCallback(
+    (id: string, patch: Pick<ScanPage, 'corners' | 'rotation' | 'detectedSize'>) => {
+      pushHistory();
+      updatePage(id, patch);
+    },
+    [pushHistory, updatePage]
+  );
+
+  const setReplaceTarget = useCallback((id: string | null) => {
+    replaceTargetRef.current = id;
+    setReplaceTargetId(id);
+  }, []);
 
   const addCapture = useCallback(
     async (uri: string, opts: AddCaptureOptions = {}) => {
@@ -304,7 +482,23 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
         detectedSize: seeded ? classifyDocSize(seed.quad, width, height) : 'auto',
         enhancement,
       };
-      setPages((prev) => [...prev, page]);
+
+      pushHistory();
+      // Replace-in-place: consume the armed target exactly once (ref cleared
+      // synchronously so a burst can't double-consume it).
+      const replaceId = replaceTargetRef.current;
+      if (replaceId) {
+        replaceTargetRef.current = null;
+        setReplaceTargetId(null);
+      }
+      const replaceIndex = replaceId ? pagesRef.current.findIndex((p) => p.id === replaceId) : -1;
+      if (replaceId && replaceIndex >= 0) {
+        const old = pagesRef.current[replaceIndex];
+        graveyardRef.current.set(old.id, old); // files deferred to clear()
+        setPages((prev) => prev.map((p) => (p.id === replaceId ? page : p)));
+      } else {
+        setPages((prev) => [...prev, page]);
+      }
       void uploadAndDetect(page);
 
       if (enhancement) {
@@ -318,8 +512,38 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
         })();
       }
     },
-    [uploadAndDetect, updatePage, bakeAndUpload]
+    [uploadAndDetect, updatePage, bakeAndUpload, pushHistory]
   );
+
+  /**
+   * Appends a white A4 page. Skia-only (the UI hides the affordance in Expo
+   * Go). Blank pages skip detection (preCropped) and the filter bake
+   * (neutral 'original' enhancement) — nothing to detect or grade.
+   */
+  const addBlankPage = useCallback(async () => {
+    if (!skiaAvailable) return;
+    const blank = await makeBlankPageJpeg();
+    if (!blank) return;
+    pushHistory();
+    sessionFilesRef.current.add(blank.uri);
+    pageCounter += 1;
+    const id = `scan-${Date.now()}-${pageCounter}`;
+    const page: ScanPage = {
+      id,
+      uri: blank.uri,
+      width: blank.width,
+      height: blank.height,
+      fileName: `blank_${pageCounter}.jpg`,
+      fileSize: blank.size,
+      uploadStatus: 'pending',
+      preCropped: true,
+      rotation: 0,
+      detectedSize: 'a4',
+      enhancement: { ...defaultEnhancement(), filter: 'original' },
+    };
+    setPages((prev) => [...prev, page]);
+    void uploadAndDetect(page);
+  }, [pushHistory, uploadAndDetect]);
 
   const retryUpload = useCallback(
     (id: string) => {
@@ -329,13 +553,18 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
     [uploadAndDetect]
   );
 
-  const removePage = useCallback((id: string) => {
-    const page = pagesRef.current.find((p) => p.id === id);
-    if (page?.enhancedUri) {
-      void FileSystem.deleteAsync(page.enhancedUri, { idempotent: true }).catch(() => {});
-    }
-    setPages((prev) => prev.filter((p) => p.id !== id));
-  }, []);
+  const removePage = useCallback(
+    (id: string) => {
+      const page = pagesRef.current.find((p) => p.id === id);
+      if (!page) return;
+      pushHistory();
+      // NO file deletion here: undo must be able to resurrect this page, so
+      // it parks in the graveyard and clear() owns the actual byte cleanup.
+      graveyardRef.current.set(page.id, page);
+      setPages((prev) => prev.filter((p) => p.id !== id));
+    },
+    [pushHistory]
+  );
 
   const movePage = useCallback((id: string, direction: -1 | 1) => {
     setPages((prev) => {
@@ -349,15 +578,28 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
   }, []);
 
   const clear = useCallback(() => {
-    // Baked JPEGs live in the cache dir; the OS would reclaim them
-    // eventually, but a finished session has no reason to keep them around.
-    for (const page of pagesRef.current) {
-      if (page.enhancedUri) {
-        void FileSystem.deleteAsync(page.enhancedUri, { idempotent: true }).catch(() => {});
-      }
+    // The single point that deletes session bytes: baked JPEGs across live
+    // pages AND the graveyard (deduped — duplicates share files), plus
+    // session-generated blank pages. Cache-dir originals are left to the OS.
+    const toDelete = new Set<string>(sessionFilesRef.current);
+    for (const page of [...pagesRef.current, ...graveyardRef.current.values()]) {
+      if (page.enhancedUri) toDelete.add(page.enhancedUri);
     }
+    for (const uri of toDelete) {
+      void FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => {});
+    }
+    sessionFilesRef.current.clear();
+    graveyardRef.current.clear();
+    pastRef.current = [];
+    futureRef.current = [];
+    replaceTargetRef.current = null;
+    setReplaceTargetId(null);
+    syncHistDepth();
     setPages([]);
-  }, []);
+  }, [syncHistDepth]);
+
+  const canUndo = histDepth.past > 0;
+  const canRedo = histDepth.future > 0;
 
   const value = useMemo(
     () => ({
@@ -365,13 +607,47 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
       addCapture,
       removePage,
       movePage,
+      reorderPages,
+      rotatePage,
+      flipPage,
+      duplicatePage,
+      addBlankPage,
+      applyCrop,
       updatePage,
       retryUpload,
       applyEnhancement,
       applyEnhancementToAll,
+      undo,
+      redo,
+      canUndo,
+      canRedo,
+      replaceTargetId,
+      setReplaceTarget,
       clear,
     }),
-    [pages, addCapture, removePage, movePage, updatePage, retryUpload, applyEnhancement, applyEnhancementToAll, clear]
+    [
+      pages,
+      addCapture,
+      removePage,
+      movePage,
+      reorderPages,
+      rotatePage,
+      flipPage,
+      duplicatePage,
+      addBlankPage,
+      applyCrop,
+      updatePage,
+      retryUpload,
+      applyEnhancement,
+      applyEnhancementToAll,
+      undo,
+      redo,
+      canUndo,
+      canRedo,
+      replaceTargetId,
+      setReplaceTarget,
+      clear,
+    ]
   );
 
   return <ScanSessionContext.Provider value={value}>{children}</ScanSessionContext.Provider>;

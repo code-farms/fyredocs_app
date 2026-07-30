@@ -56,6 +56,7 @@ export const EnhanceEditor = ({ page, onApply, onApplyAll }: Props) => {
   const [shadowRemoval, setShadowRemoval] = useState(initial.shadowRemoval);
   const [backgroundClean, setBackgroundClean] = useState(initial.backgroundClean);
   const [borderCleanup, setBorderCleanup] = useState(initial.borderCleanup);
+  const [flipH, setFlipH] = useState(initial.flipH);
   const [previewBox, setPreviewBox] = useState({ width: 0, height: 0 });
 
   const brightness = useSharedValue(initial.brightness);
@@ -132,11 +133,12 @@ export const EnhanceEditor = ({ page, onApply, onApplyAll }: Props) => {
           shadowRemoval,
           backgroundClean,
           borderCleanup,
+          flipH,
         },
         autoParams,
         sharpenStep
       ),
-    [filter, noiseReduction, shadowRemoval, backgroundClean, borderCleanup, autoParams, sharpenStep]
+    [filter, noiseReduction, shadowRemoval, backgroundClean, borderCleanup, flipH, autoParams, sharpenStep]
   );
 
   const buildEnhancement = useCallback(
@@ -151,8 +153,9 @@ export const EnhanceEditor = ({ page, onApply, onApplyAll }: Props) => {
       shadowRemoval,
       backgroundClean,
       borderCleanup,
+      flipH,
     }),
-    [filter, noiseReduction, shadowRemoval, backgroundClean, borderCleanup, brightness, contrast, sharpness, saturation, whiteBalance]
+    [filter, noiseReduction, shadowRemoval, backgroundClean, borderCleanup, flipH, brightness, contrast, sharpness, saturation, whiteBalance]
   );
 
   const toggles: { label: string; value: boolean; set: (v: boolean) => void }[] = [
@@ -160,6 +163,7 @@ export const EnhanceEditor = ({ page, onApply, onApplyAll }: Props) => {
     { label: 'Shadow removal', value: shadowRemoval, set: setShadowRemoval },
     { label: 'Clean background', value: backgroundClean, set: setBackgroundClean },
     { label: 'Trim borders', value: borderCleanup, set: setBorderCleanup },
+    { label: 'Flip horizontal', value: flipH, set: setFlipH },
   ];
 
   return (
@@ -171,6 +175,7 @@ export const EnhanceEditor = ({ page, onApply, onApplyAll }: Props) => {
           <EnhancePreview
             image={images.preview}
             background={images.previewBackground}
+            flipH={flipH}
             uniforms={uniforms}
             width={canvasSize.width}
             height={canvasSize.height}

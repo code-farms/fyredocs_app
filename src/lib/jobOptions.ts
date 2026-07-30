@@ -1,0 +1,151 @@
+import type {
+  PdfMetadataOptions,
+  ScanToPdfOptions,
+  SplitOptions,
+  ToolId,
+  ToolOptions,
+  WatermarkOptions,
+} from '@/types';
+
+/**
+ * Translates UI options into each tool's backend payload. Pure (types only)
+ * so tests can pin the wire contract without native mocks — useJob re-exports
+ * it for callers.
+ *
+ * THE OTHER HALF of the contract described in
+ * src/components/options/ToolOptionsPanel.tsx — the keys read here must match the
+ * keys that component writes, with nothing enforcing it. Also diverges from the web
+ * app's own copy in src/hooks/useJob.ts, so a tool's options can behave differently
+ * on mobile than on web without any signal.
+ */
+export const normalizeOptions = (toolId: ToolId, options: ToolOptions) => {
+  if (!options) return undefined;
+
+  switch (toolId) {
+    case 'split': {
+      const opts = options as SplitOptions;
+      if (opts.mode === 'range') {
+        const range = opts.range?.trim();
+        if (!range) throw new Error('Page range is required for split.');
+        return { mode: 'range', range };
+      }
+      if (opts.mode === 'extract') {
+        const span = opts.span;
+        if (!span || span < 1) throw new Error('Page count per chunk is required for extract.');
+        return { mode: 'extract', range: String(span) };
+      }
+      if (opts.mode === 'equal') {
+        const span = opts.span;
+        if (!span || span < 2) throw new Error('Number of parts is required for equal split.');
+        return { mode: 'equal', range: String(span) };
+      }
+      return { mode: 'all', range: 'all' };
+    }
+    case 'reorder': {
+      const order = (options as { order?: string }).order?.trim();
+      if (!order) throw new Error('Page order is required for reorder.');
+      return { order };
+    }
+    case 'remove-pages':
+    case 'extract-pages': {
+      const pages = (options as { pages?: string }).pages?.trim();
+      if (!pages) throw new Error('Page selection is required.');
+      return { pages };
+    }
+    case 'compress': {
+      const quality = (options as { quality?: string }).quality || 'medium';
+      return { quality };
+    }
+    case 'ocr': {
+      const opts = options as { language?: string; dpi?: string };
+      return { language: opts.language || 'eng', ...(opts.dpi ? { dpi: opts.dpi } : {}) };
+    }
+    case 'scan-to-pdf': {
+      const opts = options as ScanToPdfOptions;
+      const pages = (opts.pages ?? []).map((p) => ({
+        ...(p.corners ? { corners: p.corners } : {}),
+        ...(p.rotation ? { rotation: p.rotation } : {}),
+      }));
+      const hasPageWork = pages.some((p) => 'corners' in p || 'rotation' in p);
+      const payload: Record<string, unknown> = {
+        ...(opts.ocr ? { ocr: true } : {}),
+        ...(opts.ocr && opts.language ? { language: opts.language } : {}),
+        ...(opts.pageSize && opts.pageSize !== 'auto' ? { pageSize: opts.pageSize } : {}),
+        ...(opts.enhance && opts.enhance !== 'none' ? { enhance: opts.enhance } : {}),
+        ...(opts.margin && opts.margin !== 'none' ? { margin: opts.margin } : {}),
+        ...(hasPageWork ? { pages } : {}),
+      };
+      return Object.keys(payload).length > 0 ? payload : undefined;
+    }
+    case 'pdf-metadata': {
+      const opts = options as PdfMetadataOptions;
+      // Keys mirror job-service's validateMetadataOptions — see the
+      // cross-file contract note at the top of ToolOptionsPanel.
+      const payload = {
+        ...(opts.title?.trim() ? { title: opts.title.trim() } : {}),
+        ...(opts.author?.trim() ? { author: opts.author.trim() } : {}),
+        ...(opts.subject?.trim() ? { subject: opts.subject.trim() } : {}),
+        ...(opts.keywords?.trim() ? { keywords: opts.keywords.trim() } : {}),
+      };
+      if (Object.keys(payload).length === 0) {
+        throw new Error('Enter at least one metadata field.');
+      }
+      return payload;
+    }
+    case 'password-protect': {
+      const password = (options as { password?: string }).password;
+      if (!password) throw new Error('Password is required.');
+      return { password };
+    }
+    case 'unlock-pdf': {
+      const password = (options as { password?: string }).password;
+      if (!password) throw new Error('Password is required.');
+      return { password };
+    }
+    case 'rotate': {
+      const opts = options as { rotation?: number; applyToPages?: string };
+      if (!opts.rotation) throw new Error('Rotation angle is required.');
+      return { rotation: opts.rotation, applyToPages: opts.applyToPages || 'all' };
+    }
+    case 'add-page-numbers': {
+      const opts = options as { position?: string; startNumber?: number; fontSize?: number; format?: string };
+      return {
+        position: opts.position || 'bottom-center',
+        startNumber: opts.startNumber ?? 1,
+        fontSize: opts.fontSize ?? 12,
+        format: opts.format || '{n}',
+      };
+    }
+    case 'watermark': {
+      const opts = options as WatermarkOptions;
+      if (opts.type === 'text' && !opts.text?.trim()) throw new Error('Watermark text is required.');
+      if (opts.type === 'image' && !opts.imageData) throw new Error('Watermark image is required.');
+      return {
+        type: opts.type,
+        ...(opts.type === 'text' ? { text: opts.text, fontSize: opts.fontSize, color: opts.color } : {}),
+        ...(opts.type === 'image' ? { imageData: opts.imageData, scale: opts.scale } : {}),
+        position: opts.position,
+        opacity: opts.opacity,
+      };
+    }
+    // Tools with no options
+    case 'merge':
+    case 'repair-pdf':
+    case 'flatten-pdf':
+    case 'pdf-to-word':
+    case 'pdf-to-excel':
+    case 'pdf-to-image':
+    case 'pdf-to-ppt':
+    case 'pdf-to-html':
+    case 'pdf-to-text':
+    case 'pdf-to-pdfa':
+    case 'word-to-pdf':
+    case 'excel-to-pdf':
+    case 'image-to-pdf':
+    case 'powerpoint-to-pdf':
+    case 'html-to-pdf':
+      return undefined;
+    default:
+      return options as Record<string, unknown>;
+  }
+};

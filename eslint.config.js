@@ -5,6 +5,8 @@ const expoConfig = require("eslint-config-expo/flat");
 module.exports = defineConfig([
   expoConfig,
   {
-    ignores: ["dist/*"],
+    // .expo is generated; scripts/ holds one-off asset generators whose deps
+    // (sharp) are run via npx and deliberately not in package.json.
+    ignores: ["dist/*", ".expo/*", "scripts/*"],
   }
 ]);

@@ -1,0 +1,61 @@
+/**
+ * normalizeOptions is the app half of the options contract with
+ * job-service's validateToolOptions — these tests pin the wire keys and the
+ * drop/throw behavior for the Phase 4 tools. Backend-side twins live in
+ * job-service/handlers/tool_options_test.go.
+ */
+
+import { normalizeOptions } from '@/lib/jobOptions';
+import type { ToolOptions } from '@/types';
+
+const norm = (toolId: Parameters<typeof normalizeOptions>[0], options: unknown) =>
+  normalizeOptions(toolId, options as ToolOptions);
+
+describe('normalizeOptions: pdf-metadata', () => {
+  it('trims fields and drops empty ones', () => {
+    expect(
+      norm('pdf-metadata', { title: '  Annual Report ', author: '', subject: '   ', keywords: 'a, b' })
+    ).toEqual({ title: 'Annual Report', keywords: 'a, b' });
+  });
+
+  it('throws when every field is empty after trim', () => {
+    expect(() => norm('pdf-metadata', { title: ' ', author: '' })).toThrow(/at least one/i);
+  });
+
+  it('passes all four fields through under the backend key names', () => {
+    expect(norm('pdf-metadata', { title: 't', author: 'a', subject: 's', keywords: 'k' })).toEqual({
+      title: 't',
+      author: 'a',
+      subject: 's',
+      keywords: 'k',
+    });
+  });
+});
+
+describe('normalizeOptions: flatten-pdf', () => {
+  it('never sends options — the gs flag set is fixed server-side', () => {
+    expect(norm('flatten-pdf', undefined)).toBeUndefined();
+    expect(norm('flatten-pdf', {})).toBeUndefined();
+  });
+});
+
+describe('normalizeOptions: scan-to-pdf margin', () => {
+  it("sends margin only when it isn't 'none'", () => {
+    expect(norm('scan-to-pdf', { pageSize: 'a4', margin: 'normal' })).toEqual({
+      pageSize: 'a4',
+      margin: 'normal',
+    });
+    expect(norm('scan-to-pdf', { pageSize: 'a4', margin: 'none' })).toEqual({ pageSize: 'a4' });
+  });
+
+  it('margin alone still produces a payload (auto pageSize omitted)', () => {
+    expect(norm('scan-to-pdf', { pageSize: 'auto', margin: 'small' })).toEqual({ margin: 'small' });
+  });
+});
+
+describe('normalizeOptions: compress', () => {
+  it("defaults quality to 'medium' (a real backend preset)", () => {
+    expect(norm('compress', {})).toEqual({ quality: 'medium' });
+    expect(norm('compress', { quality: 'high' })).toEqual({ quality: 'high' });
+  });
+});

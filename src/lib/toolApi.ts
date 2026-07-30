@@ -25,6 +25,8 @@ const TOOL_API_CONFIG: Record<ToolId, ToolApiConfig> = {
   compress: { basePath: '/api/optimize-pdf', tool: 'compress-pdf' },
   ocr: { basePath: '/api/optimize-pdf', tool: 'ocr-pdf' },
   'repair-pdf': { basePath: '/api/optimize-pdf', tool: 'repair-pdf' },
+  'flatten-pdf': { basePath: '/api/optimize-pdf', tool: 'flatten-pdf' },
+  'pdf-metadata': { basePath: '/api/organize-pdf', tool: 'pdf-metadata' },
 
   // Convert From PDF tools (PDF → other formats)
   'pdf-to-word': { basePath: '/api/convert-from-pdf', tool: 'pdf-to-word' },

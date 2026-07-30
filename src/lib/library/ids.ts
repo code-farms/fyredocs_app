@@ -36,3 +36,33 @@ export const duplicateName = (name: string, existingNames: string[]): string => 
 /** Strips a trailing extension: 'scan.pdf' → 'scan'. */
 export const stripExtension = (fileName: string): string =>
   fileName.replace(/\.[^./\\]+$/, '');
+
+/** Known job-output kinds; last-extension semantics ('a.tar.gz' → gz). */
+const FILE_KINDS: Record<string, string> = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  zip: 'application/zip',
+  txt: 'text/plain',
+  html: 'text/html',
+  odt: 'application/vnd.oasis.opendocument.text',
+  ods: 'application/vnd.oasis.opendocument.spreadsheet',
+  odp: 'application/vnd.oasis.opendocument.presentation',
+};
+
+/**
+ * Derives {fileType, mimeType} from a job-result file name. Falls back to
+ * PDF: extension-less job outputs are PDFs in practice, and a wrong fallback
+ * only mislabels the row — Share hands the bytes to the OS either way.
+ */
+export const fileKindFromName = (fileName: string): { fileType: string; mimeType: string } => {
+  const match = /\.([^./\\]+)$/.exec(fileName ?? '');
+  const ext = match ? match[1].toLowerCase() : '';
+  if (ext && FILE_KINDS[ext]) return { fileType: ext === 'jpeg' ? 'jpg' : ext, mimeType: FILE_KINDS[ext] };
+  if (ext) return { fileType: ext, mimeType: 'application/octet-stream' };
+  return { fileType: 'pdf', mimeType: 'application/pdf' };
+};

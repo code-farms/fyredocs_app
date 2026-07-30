@@ -23,6 +23,7 @@ import { ErrorState } from '@/components/ui/ErrorState';
 import { PromptModal } from '@/components/ui/PromptModal';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Heading, Text } from '@/components/ui/Typography';
+import { DocumentTools } from '@/components/library/DocumentTools';
 import { FolderPickerSheet } from '@/components/library/FolderPickerSheet';
 import { MetaRow } from '@/components/library/MetaRow';
 import { TagsEditorSheet } from '@/components/library/TagsEditorSheet';
@@ -162,6 +163,9 @@ export default function LibraryDocumentScreen() {
           {document.fileType}
         </Text>
       </Card>
+
+      {/* Phase 4: run PDF tools directly on this document */}
+      <DocumentTools docId={document.id} fileType={document.fileType} />
 
       {/* Tags */}
       <Card className="mt-4">

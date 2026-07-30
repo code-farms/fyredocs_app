@@ -173,6 +173,38 @@ export const TOOLS: Record<ToolId, ToolDefinition> = {
     keywords: ['fix', 'corrupted', 'damaged', 'recover'],
     actionLabel: () => 'Repair PDF',
   },
+  'flatten-pdf': {
+    id: 'flatten-pdf',
+    name: 'Flatten PDF',
+    description: 'Merge annotations and form fields into the page content',
+    category: 'organize',
+    icon: 'file-stack',
+    acceptedFileTypes: ['.pdf', 'application/pdf'],
+    maxFiles: 1,
+    minFiles: 1,
+    maxFileSize: 50 * MB,
+    route: '/flatten-pdf',
+    navGroup: 'optimize',
+    keywords: ['flatten', 'forms', 'annotations', 'bake', 'lock'],
+    actionLabel: () => 'Flatten PDF',
+  },
+  'pdf-metadata': {
+    id: 'pdf-metadata',
+    name: 'Edit Metadata',
+    description: 'Set the PDF title, author, subject and keywords',
+    category: 'edit',
+    icon: 'file-cog',
+    acceptedFileTypes: ['.pdf', 'application/pdf'],
+    maxFiles: 1,
+    minFiles: 1,
+    maxFileSize: 50 * MB,
+    route: '/pdf-metadata',
+    navGroup: 'edit',
+    keywords: ['metadata', 'title', 'author', 'properties', 'keywords'],
+    optionsPanel: 'metadata',
+    defaultOptions: {},
+    actionLabel: () => 'Update Metadata',
+  },
 
   // ============================================================================
   // CONVERT FROM PDF TOOLS
@@ -687,6 +719,45 @@ export const getAllTools = (): ToolDefinition[] => {
 
 export const getToolById = (id: ToolId): ToolDefinition | undefined => {
   return TOOLS[id];
+};
+
+const CONVERT_GROUPS = ['convert-to-pdf', 'convert-from-pdf', 'libreoffice'];
+
+/** Priority order for the document-detail Tools row; the rest follow in
+ *  registry order. NOTE: derivation, not a hardcoded list — a new registry
+ *  tool that accepts the file type appears here automatically. */
+const DOC_TOOL_PRIORITY: ToolId[] = [
+  'compress',
+  'pdf-metadata',
+  'flatten-pdf',
+  'password-protect',
+  'watermark',
+  'add-page-numbers',
+  'split',
+  'merge',
+  'ocr',
+];
+
+/**
+ * Tools runnable on a library document of the given file type: they accept
+ * the extension, run through the generic job pipeline (not bespoke), and
+ * transform-in-place rather than convert (converts become Phase 6's export
+ * formats). scan-to-pdf is excluded — it routes to the camera, not a file.
+ */
+export const getDocumentTools = (fileType: string): ToolDefinition[] => {
+  const ext = `.${fileType.toLowerCase()}`;
+  const eligible = getAllTools().filter(
+    (t) =>
+      t.acceptedFileTypes.includes(ext) &&
+      !t.bespoke &&
+      t.id !== 'scan-to-pdf' &&
+      !CONVERT_GROUPS.includes(t.navGroup)
+  );
+  const rank = (t: ToolDefinition) => {
+    const i = DOC_TOOL_PRIORITY.indexOf(t.id);
+    return i === -1 ? DOC_TOOL_PRIORITY.length : i;
+  };
+  return eligible.sort((a, b) => rank(a) - rank(b));
 };
 
 export const getPopularTools = (): ToolDefinition[] => {

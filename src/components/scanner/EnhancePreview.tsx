@@ -27,12 +27,15 @@ interface Props {
   height: number;
   /** Visual-only rotation badge parity with review; 90/270 swap the box upstream. */
   rotation: 0 | 90 | 180 | 270;
+  /** Preview of the flipH bake. RN applies transforms right-to-left, so the
+   *  mirror happens first, then rotation — matching the bake+backend order. */
+  flipH?: boolean;
 }
 
-export const EnhancePreview = ({ image, background, uniforms, width, height, rotation }: Props) => {
+export const EnhancePreview = ({ image, background, uniforms, width, height, rotation, flipH = false }: Props) => {
   if (width <= 0 || height <= 0) return null;
   return (
-    <Canvas style={{ width, height, transform: [{ rotate: `${rotation}deg` }] }}>
+    <Canvas style={{ width, height, transform: [{ rotate: `${rotation}deg` }, { scaleX: flipH ? -1 : 1 }] }}>
       <Fill>
         <Shader source={getGradeEffect()} uniforms={uniforms}>
           <ImageShader image={image} fit="contain" rect={{ x: 0, y: 0, width, height }} />

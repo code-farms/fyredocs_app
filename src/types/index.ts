@@ -33,6 +33,7 @@ export type ToolId =
   | 'compress'
   | 'ocr'
   | 'repair-pdf'
+  | 'flatten-pdf'
   // Convert From PDF tools
   | 'pdf-to-word'
   | 'pdf-to-excel'
@@ -62,6 +63,7 @@ export type ToolId =
   | 'add-page-numbers'
   | 'edit-pdf'
   | 'sign-pdf'
+  | 'pdf-metadata'
   // Security tools
   | 'unlock-pdf'
   // Legacy tools
@@ -103,6 +105,7 @@ export type OptionsPanelId =
   | 'unlock'
   | 'page-numbers'
   | 'scan'
+  | 'metadata'
   | 'convert-info';
 
 export interface ToolDefinition {
@@ -285,6 +288,8 @@ export interface ScanToPdfOptions {
   language?: string;
   pageSize?: 'auto' | 'a4' | 'letter' | 'id';
   enhance?: 'none' | 'grayscale' | 'bw' | 'color-boost';
+  /** Page margins — only applies with a fixed pageSize (a4/letter/id). */
+  margin?: 'none' | 'small' | 'normal' | 'large';
   /** Per-page processing, index-aligned with the job's uploadIds. */
   pages?: ScanPageOptions[];
 }
@@ -316,6 +321,14 @@ export interface EditPdfOptions {
   }[];
 }
 
+/** PDF Info-dictionary fields; the backend requires at least one non-empty. */
+export interface PdfMetadataOptions {
+  title?: string;
+  author?: string;
+  subject?: string;
+  keywords?: string;
+}
+
 export type ToolOptions =
   | MergeOptions
   | SplitOptions
@@ -333,6 +346,7 @@ export type ToolOptions =
   | AddPageNumbersOptions
   | SignPdfOptions
   | EditPdfOptions
+  | PdfMetadataOptions
   | Record<string, never>;
 
 // ============================================================================

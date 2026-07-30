@@ -129,6 +129,8 @@ export default function ScannerScreen() {
     if (!vision && !camera) return;
     capturingRef.current = true;
     setBusy(true);
+    // Captured BEFORE addCapture, which consumes the one-shot replace flag.
+    const wasReplacing = session.replaceTargetId !== null;
     try {
       if (vision) {
         // A detection older than ~1.5s is a stale framing (user moved the
@@ -159,7 +161,9 @@ export default function ScannerScreen() {
       capturingRef.current = false;
       setBusy(false);
     }
-  }, [session, flash]);
+    // Replace flows return to the page editor so the swap is visible.
+    if (wasReplacing) router.push('/scanner/pages');
+  }, [session, flash, router]);
 
   const captureBurst = useCallback(async () => {
     for (let i = 0; i < BURST_COUNT; i += 1) {
@@ -295,6 +299,24 @@ export default function ScannerScreen() {
           <Text className="text-white/70">Opening document scanner…</Text>
         </View>
       )}
+
+      {/* Replace-mode banner — armed from the page editor's "Replace" action. */}
+      {session.replaceTargetId ? (
+        <View className="absolute left-4 right-4 top-28 z-10 flex-row items-center rounded-xl bg-black/70 px-3 py-2.5">
+          <Text className="flex-1 text-xs font-medium text-white">
+            Replacing page{' '}
+            {Math.max(1, session.pages.findIndex((p) => p.id === session.replaceTargetId) + 1)} — the
+            next capture replaces it
+          </Text>
+          <Pressable
+            onPress={() => session.setReplaceTarget(null)}
+            accessibilityRole="button"
+            accessibilityLabel="Cancel replace"
+            hitSlop={8}>
+            <X size={16} color={HUD.white} />
+          </Pressable>
+        </View>
+      ) : null}
 
       {/* Top bar */}
       <View className="absolute left-0 right-0 top-14 flex-row items-center justify-between px-4">

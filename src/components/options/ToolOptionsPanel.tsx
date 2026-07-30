@@ -210,6 +210,38 @@ export const ToolOptionsPanel = ({ tool, value, onChange }: Props) => {
               <Input value={(value.language as string) ?? 'eng'} onChangeText={(t) => set({ language: t })} autoCapitalize="none" />
             </>
           ) : null}
+          <Label>Margins (needs a fixed page size)</Label>
+          <Segmented
+            value={(value.margin as string) ?? 'none'}
+            onChange={(v) => set({ margin: v })}
+            options={[
+              { label: 'None', value: 'none' },
+              { label: 'Small', value: 'small' },
+              { label: 'Normal', value: 'normal' },
+              { label: 'Large', value: 'large' },
+            ]}
+          />
+        </View>
+      );
+
+    // Keys mirror useJob's normalizeOptions 'pdf-metadata' case and
+    // job-service's validation — the unenforced cross-file contract above.
+    case 'metadata':
+      return (
+        <View>
+          <Label>Title</Label>
+          <Input value={(value.title as string) ?? ''} onChangeText={(t) => set({ title: t })} />
+          <Label>Author</Label>
+          <Input value={(value.author as string) ?? ''} onChangeText={(t) => set({ author: t })} />
+          <Label>Subject</Label>
+          <Input value={(value.subject as string) ?? ''} onChangeText={(t) => set({ subject: t })} />
+          <Label>Keywords</Label>
+          <Input
+            value={(value.keywords as string) ?? ''}
+            onChangeText={(t) => set({ keywords: t })}
+            placeholder="comma, separated"
+            autoCapitalize="none"
+          />
         </View>
       );
 
