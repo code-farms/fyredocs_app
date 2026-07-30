@@ -10,9 +10,11 @@ import {
   buildFolderSubtree,
   buildListDocuments,
   buildRecentDocuments,
+  buildTextSearch,
   buildUpdateDocument,
   escapeLike,
   folderPath,
+  ftsMatchExpr,
   wouldCreateCycle,
 } from '../queryBuilder';
 import { LATEST_VERSION, MIGRATIONS } from '../schema';
@@ -246,5 +248,47 @@ describe('schema', () => {
     expect(ddl).toContain("source IN ('scan','import','cloud-download','tool')");
     expect(ddl).toContain('ON DELETE SET NULL');
     expect(ddl).toContain('idx_documents_name');
+  });
+
+  it('migration 2 adds the text store + FTS5 index', () => {
+    const ddl = MIGRATIONS[1];
+    expect(ddl).toContain('CREATE TABLE document_text');
+    expect(ddl).toContain("source     TEXT NOT NULL CHECK (source IN ('ocr','edited'))");
+    expect(ddl).toContain('CREATE VIRTUAL TABLE document_text_fts USING fts5');
+    // doc_id must be UNINDEXED (metadata column, not searchable content).
+    expect(ddl).toContain('doc_id UNINDEXED');
+  });
+});
+
+describe('ftsMatchExpr', () => {
+  it('quotes terms with a prefix wildcard, implicit AND', () => {
+    expect(ftsMatchExpr('invoice march')).toBe('"invoice"* "march"*');
+  });
+
+  it('neutralizes FTS5 operators and embedded quotes', () => {
+    // Operators become quoted literals; quotes are stripped so terms cannot
+    // escape their quoting.
+    expect(ftsMatchExpr('a OR b')).toBe('"a"* "OR"* "b"*');
+    expect(ftsMatchExpr('do"g NEAR(x)')).toBe('"dog"* "NEAR(x)"*');
+    expect(ftsMatchExpr('col:val -not')).toBe('"col:val"* "-not"*');
+  });
+
+  it('returns empty for unsearchable input', () => {
+    expect(ftsMatchExpr('')).toBe('');
+    expect(ftsMatchExpr('   ')).toBe('');
+    expect(ftsMatchExpr('"" ""')).toBe('');
+  });
+});
+
+describe('buildTextSearch', () => {
+  it('joins FTS to documents, excludes trash/archive, ranks best-first', () => {
+    const { sql, params } = buildTextSearch('"invoice"*', 20);
+    expect(sql).toBe(
+      "SELECT d.*, snippet(document_text_fts, 0, '', '', '…', 12) AS snippet " +
+        'FROM document_text_fts JOIN documents d ON d.id = document_text_fts.doc_id ' +
+        'WHERE document_text_fts MATCH ? AND d.trashed_at IS NULL AND d.archived = 0 ' +
+        'ORDER BY rank LIMIT ?'
+    );
+    expect(params).toEqual(['"invoice"*', 20]);
   });
 });

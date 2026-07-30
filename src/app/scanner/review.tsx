@@ -17,6 +17,7 @@ import { ScanToPdfOptions } from '@/types';
 import { useAuth } from '@/auth/authContext';
 import { useActiveOrg } from '@/context/ActiveOrgContext';
 import { linkServerDocument, saveScanToLibrary } from '@/lib/library/importers';
+import { setDocumentText } from '@/lib/library/store';
 import { skiaAvailable } from '@/lib/scanner/enhanceEngine';
 import { FILTER_LABELS, isNeutralEnhancement } from '@/lib/scanner/filters';
 import { DOC_SIZE_LABELS, DocSize, fullImageQuad, insetQuad, mirrorQuadH } from '@/lib/scanner/quad';
@@ -176,6 +177,11 @@ export default function ReviewScreen() {
     const orgId = activeOrgId ?? undefined;
     try {
       const doc = await saveScanToLibrary(result, docName, { jobId: currentJob.id, orgId });
+      if (result.extractedText) {
+        // OCR sidecar → local text store (powers the Text tab + FTS search).
+        // Non-fatal: a failure here just means "Extract text" runs again later.
+        await setDocumentText(doc.id, result.extractedText, 'ocr', language).catch(() => {});
+      }
       if (isAuthenticated) {
         void linkServerDocument(doc.id, currentJob.id, docName, orgId);
       }

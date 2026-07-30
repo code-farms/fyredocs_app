@@ -79,6 +79,7 @@ function RootNavigator() {
       <Stack.Screen name="settings" options={{ headerShown: true, title: 'Settings' }} />
       <Stack.Screen name="document/[id]" options={{ headerShown: true, title: '' }} />
       <Stack.Screen name="library/[id]" options={{ headerShown: true, title: '' }} />
+      <Stack.Screen name="library/edit-text" options={{ headerShown: true, title: 'Edit text' }} />
     </Stack>
   );
 }

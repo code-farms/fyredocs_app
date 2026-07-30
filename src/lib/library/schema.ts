@@ -68,6 +68,22 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_document_tags_tag ON document_tags(tag_id);
   `,
+  // v1 → v2: OCR/extracted text per document + FTS5 full-text index.
+  //
+  // document_text_fts is a standalone FTS5 table (doc_id UNINDEXED) synced
+  // MANUALLY inside store.ts transactions — no triggers, so all write logic
+  // stays in one testable place. ON DELETE CASCADE covers document_text but
+  // NOT the virtual table: purge/delete paths must clear the FTS row too.
+  `
+  CREATE TABLE document_text (
+    doc_id     TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    content    TEXT NOT NULL,
+    source     TEXT NOT NULL CHECK (source IN ('ocr','edited')),
+    language   TEXT,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE VIRTUAL TABLE document_text_fts USING fts5(content, doc_id UNINDEXED, tokenize='unicode61 remove_diacritics 2');
+  `,
 ];
 
 export const LATEST_VERSION = MIGRATIONS.length;

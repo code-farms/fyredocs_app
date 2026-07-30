@@ -183,6 +183,11 @@ export interface JobResult {
   fileName: string;
   fileSize: number;
   expiresAt: Date;
+  /** OCR sidecar: extracted text (pages \f-separated), present on completed
+   *  ocr / scan-to-pdf(ocr) jobs when the backend produced any text. */
+  extractedText?: string;
+  /** True when extractedText hit the backend's 512 KB cap. */
+  textTruncated?: boolean;
 }
 
 export interface Job {

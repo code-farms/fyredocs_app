@@ -55,12 +55,16 @@ export const ToolOptionsPanel = ({ tool, value, onChange }: Props) => {
       );
 
     case 'ocr':
+      // Language is pinned to English: the OCR service only ships the English
+      // pack today, and its API boundary rejects anything else. Reintroduce a
+      // picker when more packs land server-side.
       return (
         <View>
-          <Label>OCR language (ISO code)</Label>
-          <Input value={(value.language as string) ?? 'eng'} onChangeText={(t) => set({ language: t })} autoCapitalize="none" />
-          <Label>DPI (optional)</Label>
-          <Input value={(value.dpi as string) ?? ''} onChangeText={(t) => set({ dpi: t })} keyboardType="number-pad" placeholder="300" />
+          <Label>Language</Label>
+          <Text className="text-sm text-foreground">English</Text>
+          <Text className="mt-0.5 text-xs text-muted-foreground">More languages are coming soon.</Text>
+          <Label>DPI (optional, 72–600)</Label>
+          <Input value={(value.dpi as string) ?? ''} onChangeText={(t) => set({ dpi: t })} keyboardType="number-pad" placeholder="150" />
         </View>
       );
 

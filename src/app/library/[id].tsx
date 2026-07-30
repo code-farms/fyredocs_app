@@ -21,8 +21,10 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { PromptModal } from '@/components/ui/PromptModal';
+import { Segmented } from '@/components/ui/Segmented';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Heading, Text } from '@/components/ui/Typography';
+import { DocumentTextPanel } from '@/components/library/DocumentTextPanel';
 import { DocumentTools } from '@/components/library/DocumentTools';
 import { FolderPickerSheet } from '@/components/library/FolderPickerSheet';
 import { MetaRow } from '@/components/library/MetaRow';
@@ -80,6 +82,7 @@ export default function LibraryDocumentScreen() {
   const [moveOpen, setMoveOpen] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [view, setView] = useState<'preview' | 'text'>('preview');
 
   // Opening counts as "recent" — once per screen visit.
   const touchedRef = useRef(false);
@@ -153,16 +156,30 @@ export default function LibraryDocumentScreen() {
         </View>
       </View>
 
-      {/* Preview placeholder — Phase 4/5 swap this tile for the page editor /
-          renderer with Preview + Text (OCR) tabs. */}
-      <Card className="items-center justify-center py-16">
-        <View className="h-24 w-24 items-center justify-center rounded-2xl bg-muted">
-          <FileText size={48} color={colors.primary} />
-        </View>
-        <Text variant="overline" tone="muted" className="mt-3">
-          {document.fileType}
-        </Text>
-      </Card>
+      {/* Preview | Text switcher (Phase 5). Preview stays a placeholder tile
+          until an on-device renderer lands. */}
+      <View className="mb-3">
+        <Segmented
+          options={[
+            { label: 'Preview', value: 'preview' },
+            { label: 'Text', value: 'text' },
+          ]}
+          value={view}
+          onChange={setView}
+        />
+      </View>
+      {view === 'preview' ? (
+        <Card className="items-center justify-center py-16">
+          <View className="h-24 w-24 items-center justify-center rounded-2xl bg-muted">
+            <FileText size={48} color={colors.primary} />
+          </View>
+          <Text variant="overline" tone="muted" className="mt-3">
+            {document.fileType}
+          </Text>
+        </Card>
+      ) : (
+        <DocumentTextPanel doc={document} />
+      )}
 
       {/* Phase 4: run PDF tools directly on this document */}
       <DocumentTools docId={document.id} fileType={document.fileType} />

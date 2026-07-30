@@ -10,7 +10,7 @@
 import { findDocumentByJob, updateDocument as updateServerDocument, type ApiDocument } from '@/api/documentsApi';
 import type { JobResult } from '@/types';
 
-import { docRelPath, downloadToLibrary } from './files';
+import { docRelPath, downloadToLibrary, writeTextFile } from './files';
 import { fileKindFromName, newId, stripExtension } from './ids';
 import * as store from './store';
 import type { DocumentSource, LocalDocument } from './types';
@@ -50,6 +50,26 @@ export const saveScanToLibrary = (
   docName: string,
   opts: { jobId: string; orgId?: string }
 ): Promise<LocalDocument> => saveJobResultToLibrary(result, docName, { ...opts, source: 'scan' });
+
+/**
+ * On-device TXT export (Phase 5): writes extracted text as a .txt library
+ * document. No job behind it — source 'tool' with a null jobId marks "made
+ * by the app from existing content".
+ */
+export const saveTextToLibrary = async (docName: string, text: string): Promise<LocalDocument> => {
+  const id = newId();
+  const relPath = docRelPath(id, 'txt');
+  const size = writeTextFile(relPath, text);
+  return store.createDocument({
+    id,
+    name: docName.trim() || 'Extracted text',
+    fileType: 'txt',
+    mimeType: 'text/plain',
+    fileSize: size,
+    filePath: relPath,
+    source: 'tool',
+  });
+};
 
 /**
  * "Download to device" for a cloud document. Upserts on serverId: a repeat

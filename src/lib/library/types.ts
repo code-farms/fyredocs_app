@@ -181,3 +181,32 @@ export const rowToTag = (r: TagRow): LocalTag => ({
   color: r.color ?? undefined,
   createdAt: r.created_at,
 });
+
+/**
+ * Extracted text for one document (Phase 5). 'ocr' = as returned by the
+ * backend OCR sidecar; 'edited' = the user touched it, so a re-extract
+ * should warn before overwriting. Pages are form-feed (\f) separated.
+ */
+export interface DocumentText {
+  docId: string;
+  content: string;
+  source: 'ocr' | 'edited';
+  language?: string;
+  updatedAt: number;
+}
+
+export interface DocumentTextRow {
+  doc_id: string;
+  content: string;
+  source: string;
+  language: string | null;
+  updated_at: number;
+}
+
+export const rowToDocumentText = (r: DocumentTextRow): DocumentText => ({
+  docId: r.doc_id,
+  content: r.content,
+  source: r.source === 'edited' ? 'edited' : 'ocr',
+  language: r.language ?? undefined,
+  updatedAt: r.updated_at,
+});

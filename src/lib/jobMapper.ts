@@ -32,6 +32,8 @@ export interface ApiJob {
   CompletedAt?: string | null;
   expiresAt?: string | null;
   ExpiresAt?: string | null;
+  metadata?: Record<string, unknown> | null;
+  Metadata?: Record<string, unknown> | null;
 }
 
 export const parseDate = (value: unknown, fallback: Date) => {
@@ -130,6 +132,15 @@ export const mapApiJob = (
 
   const createdAt = parseDate(apiJob.createdAt ?? apiJob.CreatedAt, fallbackTime);
   const updatedAt = parseDate(apiJob.updatedAt ?? apiJob.UpdatedAt, fallbackTime);
+
+  // OCR jobs return the extracted text as a metadata sidecar (single-job GET
+  // only — list responses arrive scrubbed). Pages are \f-separated.
+  const metadata = apiJob.metadata ?? apiJob.Metadata ?? undefined;
+  const extractedText =
+    typeof metadata?.extractedText === 'string' && metadata.extractedText.length > 0
+      ? metadata.extractedText
+      : undefined;
+  const textTruncated = metadata?.textTruncated === true ? true : undefined;
   const completedAt =
     state === 'completed' ? parseDate(apiJob.completedAt ?? apiJob.CompletedAt, updatedAt) : undefined;
   const expiresAt = parseDate(apiJob.expiresAt ?? apiJob.ExpiresAt, updatedAt);
@@ -148,7 +159,16 @@ export const mapApiJob = (
     updatedAt,
     completedAt,
     result:
-      state === 'completed' ? { downloadUrl, fileName, fileSize, expiresAt } : undefined,
+      state === 'completed'
+        ? {
+            downloadUrl,
+            fileName,
+            fileSize,
+            expiresAt,
+            ...(extractedText ? { extractedText } : {}),
+            ...(textTruncated ? { textTruncated } : {}),
+          }
+        : undefined,
     error:
       state === 'failed'
         ? {

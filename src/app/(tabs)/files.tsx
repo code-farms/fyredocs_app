@@ -47,7 +47,13 @@ import {
   type LibraryFilters,
 } from '@/components/library/filterModel';
 import { ApiDocument, useDocumentMutations, useDocuments, useFolders } from '@/hooks/useDocuments';
-import { useLibraryMutations, useLocalFolders, useLocalLibrary, useLocalTags } from '@/hooks/useLibrary';
+import {
+  useLibraryMutations,
+  useLocalFolders,
+  useLocalLibrary,
+  useLocalTags,
+  useTextSearch,
+} from '@/hooks/useLibrary';
 import { folderPath } from '@/lib/library/queryBuilder';
 import type { LocalDocument, LocalFolder } from '@/lib/library/types';
 import { useActiveOrg } from '@/context/ActiveOrgContext';
@@ -122,6 +128,9 @@ export default function FilesScreen() {
     [filters, q, searching, folderId]
   );
   const deviceDocs = useLocalLibrary(deviceQuery, view === 'device');
+  // Phase 5: FTS over extracted text — surfaces as a "Found in text" section
+  // under the name matches while searching.
+  const textMatches = useTextSearch(q.trim(), view === 'device' && searching);
   const localFolders = useLocalFolders();
   const localTags = useLocalTags();
   const libMut = useLibraryMutations();
@@ -281,7 +290,8 @@ export default function FilesScreen() {
     type Row =
       | { kind: 'header'; key: string; title: string }
       | { kind: 'folder'; key: string; folder: LocalFolder }
-      | { kind: 'doc'; key: string; doc: LocalDocument };
+      | { kind: 'doc'; key: string; doc: LocalDocument }
+      | { kind: 'textMatch'; key: string; doc: LocalDocument; snippet: string };
     const rows: Row[] = [];
     if (pinnedDocs.length > 0) {
       rows.push({ kind: 'header', key: 'h-pinned', title: 'Pinned' });
@@ -292,6 +302,17 @@ export default function FilesScreen() {
       childFolders.forEach((folder) => rows.push({ kind: 'folder', key: `f-${folder.id}`, folder }));
     }
     restDocs.forEach((doc) => rows.push({ kind: 'doc', key: doc.id, doc }));
+    if (searching) {
+      // Documents whose CONTENT matches, minus anything already listed by name.
+      const listedIds = new Set(docs.map((d) => d.id));
+      const contentHits = (textMatches.data ?? []).filter((m) => !listedIds.has(m.doc.id));
+      if (contentHits.length > 0) {
+        rows.push({ kind: 'header', key: 'h-text', title: 'Found in text' });
+        contentHits.forEach((m) =>
+          rows.push({ kind: 'textMatch', key: `t-${m.doc.id}`, doc: m.doc, snippet: m.snippet })
+        );
+      }
+    }
 
     const emptyState = deviceDocs.isLoading ? (
       <ListSkeleton />
@@ -351,7 +372,11 @@ export default function FilesScreen() {
           return (
             <DocumentRow
               name={doc.name}
-              meta={`${formatBytes(doc.fileSize)} · ${formatRelative(new Date(doc.createdAt))}`}
+              meta={
+                item.kind === 'textMatch'
+                  ? item.snippet
+                  : `${formatBytes(doc.fileSize)} · ${formatRelative(new Date(doc.createdAt))}`
+              }
               pinned={doc.pinned}
               favorite={doc.favorite}
               archived={doc.archived}

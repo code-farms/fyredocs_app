@@ -44,6 +44,14 @@ const fileFor = (relPath: string): File => {
   return new File(Paths.document, LIBRARY_ROOT, ...relPath.split('/'));
 };
 
+/** Writes a UTF-8 text file into the library tree (TXT exports). Returns the
+ *  byte size on disk. */
+export const writeTextFile = (relPath: string, text: string): number => {
+  const dest = fileFor(relPath);
+  dest.write(text);
+  return dest.size ?? 0;
+};
+
 /**
  * Downloads a job/document URL into the library. Two stages by design:
  * legacy downloadAsync (cookie jar) into cache, then a modern move into the

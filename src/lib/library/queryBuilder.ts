@@ -197,6 +197,36 @@ export const wouldCreateCycle = (
 };
 
 /**
+ * Sanitizes user input into an FTS5-safe MATCH expression: each whitespace
+ * token becomes a quoted prefix term ('"invoice"*'), joined by implicit AND.
+ * Quoting neutralizes every FTS5 operator (AND/OR/NOT/NEAR, columns, parens);
+ * stripping embedded double quotes keeps the terms themselves un-escapable.
+ * Returns '' when nothing searchable remains — callers must skip the query.
+ */
+export const ftsMatchExpr = (q: string): string =>
+  q
+    .split(/\s+/)
+    .map((term) => term.replace(/"/g, ''))
+    .filter((term) => term.length > 0)
+    .map((term) => `"${term}"*`)
+    .join(' ');
+
+/**
+ * Full-text search over extracted document text (Phase 5). Returns document
+ * rows plus a match snippet, best-first (bm25 rank). Trash and archive are
+ * excluded to match default browsing; the caller passes the ALREADY-SANITIZED
+ * match expression from ftsMatchExpr.
+ */
+export const buildTextSearch = (matchExpr: string, limit = 20): { sql: string; params: (string | number)[] } => ({
+  sql:
+    'SELECT d.*, snippet(document_text_fts, 0, \'\', \'\', \'…\', 12) AS snippet ' +
+    'FROM document_text_fts JOIN documents d ON d.id = document_text_fts.doc_id ' +
+    'WHERE document_text_fts MATCH ? AND d.trashed_at IS NULL AND d.archived = 0 ' +
+    'ORDER BY rank LIMIT ?',
+  params: [matchExpr, limit],
+});
+
+/**
  * Full path of a folder ("Work / Invoices") from the flat list. Shared by
  * breadcrumbs and detail rows; null parent chain stops at root.
  */

@@ -21,14 +21,19 @@ import {
   buildFolderSubtree,
   buildListDocuments,
   buildRecentDocuments,
+  buildTextSearch,
   buildUpdateDocument,
+  ftsMatchExpr,
   wouldCreateCycle,
 } from './queryBuilder';
 import {
   rowToDocument,
+  rowToDocumentText,
   rowToFolder,
   rowToTag,
   type DocumentRow,
+  type DocumentText,
+  type DocumentTextRow,
   type FolderRow,
   type LibraryQuery,
   type LibraryStats,
@@ -175,6 +180,8 @@ export const duplicateDocument = async (id: string): Promise<LocalDocument | nul
     'INSERT INTO document_tags (document_id, tag_id) SELECT ?, tag_id FROM document_tags WHERE document_id = ?',
     [copyId, id]
   );
+  const text = await getDocumentText(id);
+  if (text) await setDocumentText(copyId, text.content, text.source, text.language);
   return getDocument(copyId);
 };
 
@@ -195,11 +202,14 @@ export const restoreDocument = async (id: string): Promise<void> => {
   ]);
 };
 
-/** Permanent delete: row first (truth), then bytes + thumbnail. */
+/** Permanent delete: row first (truth), then bytes + thumbnail. The FTS row
+ *  is deleted explicitly — CASCADE covers document_text but never reaches the
+ *  fts5 virtual table. */
 export const purgeDocument = async (id: string): Promise<void> => {
   await ready();
   const doc = await getDocument(id);
   if (!doc) return;
+  await getDb().runAsync('DELETE FROM document_text_fts WHERE doc_id = ?', [id]);
   await getDb().runAsync('DELETE FROM documents WHERE id = ?', [id]);
   deleteLibraryFile(doc.filePath);
   if (doc.thumbnailPath) deleteLibraryFile(doc.thumbnailPath);
@@ -217,6 +227,64 @@ export const purgeExpiredTrash = async (days: number): Promise<number> => {
     await purgeDocument(row.id);
   }
   return rows.length;
+};
+
+// ─── Document text (OCR) ─────────────────────────────────────────────────────
+// The FTS row shadows document_text and is synced here, in the same
+// transaction — schema.ts explains why there are no triggers.
+
+export const getDocumentText = async (id: string): Promise<DocumentText | null> => {
+  await ready();
+  const row = await getDb().getFirstAsync<DocumentTextRow>(
+    'SELECT * FROM document_text WHERE doc_id = ?',
+    [id]
+  );
+  return row ? rowToDocumentText(row) : null;
+};
+
+export const setDocumentText = async (
+  docId: string,
+  content: string,
+  source: 'ocr' | 'edited',
+  language?: string
+): Promise<void> => {
+  await ready();
+  await getDb().withExclusiveTransactionAsync(async (tx) => {
+    await tx.runAsync(
+      `INSERT INTO document_text (doc_id, content, source, language, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(doc_id) DO UPDATE SET content = excluded.content,
+         source = excluded.source, language = excluded.language,
+         updated_at = excluded.updated_at`,
+      [docId, content, source, language ?? null, Date.now()]
+    );
+    await tx.runAsync('DELETE FROM document_text_fts WHERE doc_id = ?', [docId]);
+    await tx.runAsync('INSERT INTO document_text_fts (doc_id, content) VALUES (?, ?)', [
+      docId,
+      content,
+    ]);
+  });
+};
+
+export const deleteDocumentText = async (docId: string): Promise<void> => {
+  await ready();
+  await getDb().withExclusiveTransactionAsync(async (tx) => {
+    await tx.runAsync('DELETE FROM document_text WHERE doc_id = ?', [docId]);
+    await tx.runAsync('DELETE FROM document_text_fts WHERE doc_id = ?', [docId]);
+  });
+};
+
+/** Full-text search over extracted text; best match first, with a snippet. */
+export const searchDocumentText = async (
+  q: string,
+  limit = 20
+): Promise<{ doc: LocalDocument; snippet: string }[]> => {
+  await ready();
+  const match = ftsMatchExpr(q);
+  if (!match) return [];
+  const { sql, params } = buildTextSearch(match, limit);
+  const rows = await getDb().getAllAsync<DocumentRow & { snippet: string }>(sql, params);
+  return rows.map((r) => ({ doc: rowToDocument(r), snippet: r.snippet }));
 };
 
 export const touchLastOpened = async (id: string): Promise<void> => {

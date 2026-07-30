@@ -56,6 +56,23 @@ export const useLocalTags = () =>
 export const useLibraryStats = () =>
   useQuery({ queryKey: ['library', 'stats'], queryFn: () => store.libraryStats(), ...LOCAL });
 
+export const useDocumentText = (docId: string) =>
+  useQuery({
+    queryKey: ['library', 'text', docId],
+    queryFn: () => store.getDocumentText(docId),
+    enabled: docId.length > 0,
+    ...LOCAL,
+  });
+
+/** FTS5 search over extracted text — the "Found in text" section in Files. */
+export const useTextSearch = (q: string, enabled = true) =>
+  useQuery({
+    queryKey: ['library', 'textSearch', q],
+    queryFn: () => store.searchDocumentText(q),
+    enabled: enabled && q.trim().length > 0,
+    ...LOCAL,
+  });
+
 export const useLibraryMutations = () => {
   const qc = useQueryClient();
   // Documents/recent/stats change together on almost every write; folders
@@ -173,6 +190,24 @@ export const useLibraryMutations = () => {
       mutationFn: ({ doc, downloadUrl, orgId }: { doc: ApiDocument; downloadUrl: string; orgId?: string }) =>
         importCloudDocument(doc, downloadUrl, orgId),
       onSuccess: invalidateDocs,
+      ...LOCAL,
+    }),
+    setText: useMutation({
+      mutationFn: ({
+        docId,
+        content,
+        source,
+        language,
+      }: {
+        docId: string;
+        content: string;
+        source: 'ocr' | 'edited';
+        language?: string;
+      }) => store.setDocumentText(docId, content, source, language),
+      onSuccess: (_data, vars) => {
+        void qc.invalidateQueries({ queryKey: ['library', 'text', vars.docId] });
+        void qc.invalidateQueries({ queryKey: ['library', 'textSearch'] });
+      },
       ...LOCAL,
     }),
   };
