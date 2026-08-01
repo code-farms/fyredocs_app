@@ -7,6 +7,7 @@ import {
   Image as ImageIcon,
   Link2,
   Mail,
+  PenLine,
   Pin,
   Plus,
   Printer,
@@ -226,13 +227,25 @@ export default function LibraryDocumentScreen() {
         />
       </View>
       {view === 'preview' ? (
-        <Card className="items-center justify-center py-16">
+        <Card className="items-center justify-center py-12">
           <View className="h-24 w-24 items-center justify-center rounded-2xl bg-muted">
             <FileText size={48} color={colors.primary} />
           </View>
           <Text variant="overline" tone="muted" className="mt-3">
             {document.fileType}
           </Text>
+          {document.fileType === 'pdf' || ['jpg', 'jpeg', 'png', 'webp'].includes(document.fileType) ? (
+            <View className="mt-5 w-full max-w-xs">
+              <Button
+                title="Annotate"
+                variant="outline"
+                icon={<PenLine size={16} color={colors.primary} />}
+                onPress={() =>
+                  router.push({ pathname: '/annotate', params: { docId: document.id } })
+                }
+              />
+            </View>
+          ) : null}
         </Card>
       ) : (
         <DocumentTextPanel doc={document} />

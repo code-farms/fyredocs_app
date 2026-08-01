@@ -64,6 +64,18 @@ describe('normalizeOptions: pdf-to-image', () => {
   });
 });
 
+describe('normalizeOptions: sign-pdf', () => {
+  it('requires a signature and defaults position/page', () => {
+    expect(() => norm('sign-pdf', { position: 'br' })).toThrow(/signature/i);
+    expect(
+      norm('sign-pdf', { signatureData: 'data:image/png;base64,abc', position: '', page: undefined })
+    ).toEqual({ signatureData: 'data:image/png;base64,abc', position: 'br', page: 0 });
+    expect(
+      norm('sign-pdf', { signatureData: 'data:image/png;base64,abc', position: 'tl', page: 3 })
+    ).toEqual({ signatureData: 'data:image/png;base64,abc', position: 'tl', page: 3 });
+  });
+});
+
 describe('normalizeOptions: compress', () => {
   it("defaults quality to 'medium' (a real backend preset)", () => {
     expect(norm('compress', {})).toEqual({ quality: 'medium' });

@@ -1,8 +1,15 @@
-import { Switch, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Image, Switch, Text, View } from 'react-native';
 
 import { ToolDefinition } from '@/types';
+import { signatureDataUrl, type SavedSignature } from '@/lib/annotate/signatures';
+import { toAbsoluteUri } from '@/lib/library/files';
+import { toast } from '@/lib/toast';
+import { HUD } from '@/theme/colors';
+import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Segmented } from '@/components/ui/Segmented';
+import { SignatureSheet } from '@/components/annotate/SignatureSheet';
 
 type Options = Record<string, unknown>;
 
@@ -15,6 +22,76 @@ interface Props {
 const Label = ({ children }: { children: string }) => (
   <Text className="mb-2 mt-4 text-sm font-medium text-foreground">{children}</Text>
 );
+
+/**
+ * sign-pdf options (Phase 7): pick/draw a signature (stored PNGs via the
+ * signatures store), anchor position, target page. Named component so the
+ * sheet/preview hooks stay out of the parent's hook-free switch. Writes
+ * {signatureData, position, page} — mirrored by validateSignOptions in
+ * job-service and signPDF in organize-pdf.
+ */
+const SignOptions = ({ value, set }: { value: Options; set: (patch: Options) => void }) => {
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [preview, setPreview] = useState<SavedSignature | null>(null);
+
+  const choose = async (sig: SavedSignature) => {
+    setSheetOpen(false);
+    try {
+      set({ signatureData: await signatureDataUrl(sig) });
+      setPreview(sig);
+    } catch {
+      toast.error("Couldn't load that signature — try again.");
+    }
+  };
+
+  return (
+    <View>
+      <Label>Signature</Label>
+      {preview ? (
+        <View
+          className="items-center rounded-2xl border border-border py-2"
+          style={{ backgroundColor: HUD.white }}>
+          <Image
+            source={{ uri: toAbsoluteUri(preview.relPath) }}
+            style={{ width: 200, height: 200 * preview.aspect }}
+            resizeMode="contain"
+          />
+        </View>
+      ) : null}
+      <View className={preview ? 'mt-2' : undefined}>
+        <Button
+          title={preview ? 'Change signature' : 'Add signature'}
+          variant={preview ? 'outline' : 'gradient'}
+          onPress={() => setSheetOpen(true)}
+        />
+      </View>
+      <Label>Position on page</Label>
+      <Segmented
+        value={(value.position as string) ?? 'br'}
+        onChange={(v) => set({ position: v })}
+        options={[
+          { label: 'Top left', value: 'tl' },
+          { label: 'Top center', value: 'tc' },
+          { label: 'Top right', value: 'tr' },
+          { label: 'Center', value: 'c' },
+          { label: 'Bottom left', value: 'bl' },
+          { label: 'Bottom center', value: 'bc' },
+          { label: 'Bottom right', value: 'br' },
+        ]}
+      />
+      <Label>Page (blank = last page)</Label>
+      <Input
+        value={value.page && Number(value.page) > 0 ? String(value.page) : ''}
+        onChangeText={(t) => set({ page: Number.parseInt(t, 10) > 0 ? Number.parseInt(t, 10) : 0 })}
+        keyboardType="number-pad"
+        placeholder="Last page"
+      />
+      {sheetOpen ? (
+        <SignatureSheet visible onClose={() => setSheetOpen(false)} onSelect={(sig) => void choose(sig)} />
+      ) : null}
+    </View>
+  );
+};
 
 /**
  * Renders the configure-stage controls for a tool, keyed by `tool.optionsPanel`.
@@ -67,6 +144,9 @@ export const ToolOptionsPanel = ({ tool, value, onChange }: Props) => {
           <Input value={(value.dpi as string) ?? ''} onChangeText={(t) => set({ dpi: t })} keyboardType="number-pad" placeholder="150" />
         </View>
       );
+
+    case 'sign':
+      return <SignOptions value={value} set={set} />;
 
     case 'image-export': {
       // Keys mirror job-service's validatePdfToImageOptions (format/dpi) —
@@ -294,11 +374,13 @@ export const ToolOptionsPanel = ({ tool, value, onChange }: Props) => {
 
     default:
       if (tool.bespoke) {
+        // Only edit-pdf remains bespoke: its on-canvas editing lives in the
+        // Annotate flow (open a document in the library and tap Annotate).
         return (
           <View className="mt-2 rounded-xl bg-muted p-3">
             <Text className="text-sm text-muted-foreground">
-              This tool needs on-canvas editing that isn&apos;t available on mobile yet. Use the web app for{' '}
-              {tool.name.toLowerCase()}.
+              On mobile, {tool.name.toLowerCase()} lives in the Annotate editor: open the document
+              from Files and tap Annotate on its preview.
             </Text>
           </View>
         );

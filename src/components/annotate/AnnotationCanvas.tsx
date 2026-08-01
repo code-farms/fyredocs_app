@@ -1,0 +1,315 @@
+import { useMemo } from 'react';
+import {
+  Blur,
+  Canvas,
+  DashPathEffect,
+  Group,
+  Image as SkiaImage,
+  Line,
+  Oval,
+  Path,
+  Rect,
+  RoundedRect,
+  Text as SkiaText,
+  useImage,
+} from '@shopify/react-native-skia';
+import type { SkFont } from '@shopify/react-native-skia';
+
+import { getSkiaModule, skiaAvailable } from '@/lib/scanner/enhanceEngine';
+import { NOTE_FILL, REDACT_FILL } from '@/lib/annotate/inkColors';
+import {
+  annotationBounds,
+  arrowHead,
+  pointsToSvgPath,
+  textBounds,
+  type Annotation,
+  type Pt,
+} from '@/lib/annotate/model';
+import { toAbsoluteUri } from '@/lib/library/files';
+import { useColors, withAlpha } from '@/theme/colors';
+
+/**
+ * Live annotation view (Phase 7): the page image plus every annotation,
+ * rendered declaratively at DISPLAY resolution. The bake path in
+ * lib/annotate/engine.ts re-renders the same model at full page resolution —
+ * this component is preview-only and must stay visually equivalent to it.
+ */
+
+/** In-progress gesture visuals, mirrored from the editor's draft refs. */
+export interface Draft {
+  kind: Annotation['kind'] | null;
+  points?: Pt[];
+  x1?: number;
+  y1?: number;
+  x2?: number;
+  y2?: number;
+  color: string;
+  strokeWidth: number;
+}
+
+const systemFont = (size: number): SkFont | null => {
+  try {
+    const { Skia, FontStyle } = getSkiaModule();
+    const tf = Skia.FontMgr.System().matchFamilyStyle('sans-serif', FontStyle.Normal);
+    return tf ? Skia.Font(tf, size) : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Named component so hook order stays stable per signature annotation. */
+const SignatureImage = ({
+  relPath,
+  x,
+  y,
+  w,
+  h,
+}: {
+  relPath: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}) => {
+  const img = useImage(toAbsoluteUri(relPath));
+  if (!img) return null;
+  return <SkiaImage image={img} x={x} y={y} width={w} height={h} fit="fill" />;
+};
+
+const TextItem = ({
+  a,
+  W,
+  H,
+}: {
+  a: Extract<Annotation, { kind: 'text' | 'note' | 'stamp' | 'date' }>;
+  W: number;
+  H: number;
+}) => {
+  const fontSize = a.fontScale * W;
+  const font = useMemo(() => systemFont(fontSize), [fontSize]);
+  if (!font) return null;
+  const b = textBounds(a);
+  const label = a.kind === 'stamp' || a.kind === 'date' ? a.text.toUpperCase() : a.text;
+  const pad = fontSize * 0.35;
+  return (
+    <Group>
+      {a.kind === 'note' ? (
+        <RoundedRect
+          x={a.x * W - pad}
+          y={a.y * H - pad}
+          width={b.w * W + pad * 2}
+          height={b.h * H + pad * 2}
+          r={pad}
+          color={NOTE_FILL}
+        />
+      ) : null}
+      {a.kind === 'stamp' || a.kind === 'date' ? (
+        <Rect
+          x={a.x * W - pad}
+          y={a.y * H - pad}
+          width={b.w * W + pad * 2}
+          height={b.h * H + pad * 2}
+          style="stroke"
+          strokeWidth={Math.max(1.5, fontSize * 0.1)}
+          color={a.color}
+        />
+      ) : null}
+      <SkiaText x={a.x * W} y={a.y * H + fontSize} text={label} font={font} color={a.color} />
+    </Group>
+  );
+};
+
+const AnnotationItem = ({
+  a,
+  W,
+  H,
+  baseUri,
+}: {
+  a: Annotation;
+  W: number;
+  H: number;
+  baseUri: string;
+}) => {
+  const base = useImage(a.kind === 'blur' ? baseUri : null);
+  switch (a.kind) {
+    case 'pen':
+    case 'highlight':
+      return (
+        <Path
+          path={pointsToSvgPath(a.points, W, H, a.dx, a.dy)}
+          color={a.color}
+          style="stroke"
+          strokeWidth={a.strokeWidth * W}
+          strokeCap="round"
+          strokeJoin="round"
+          opacity={a.kind === 'highlight' ? 0.4 : 1}
+          blendMode={a.kind === 'highlight' ? 'multiply' : 'srcOver'}
+        />
+      );
+    case 'underline':
+    case 'strike':
+    case 'arrow': {
+      const head = a.kind === 'arrow' ? arrowHead(a.x1, a.y1, a.x2, a.y2) : null;
+      return (
+        <Group>
+          <Line
+            p1={{ x: a.x1 * W, y: a.y1 * H }}
+            p2={{ x: a.x2 * W, y: a.y2 * H }}
+            color={a.color}
+            style="stroke"
+            strokeWidth={a.strokeWidth * W}
+            strokeCap="round"
+          />
+          {head ? (
+            <>
+              <Line
+                p1={{ x: a.x2 * W, y: a.y2 * H }}
+                p2={{ x: head.hx1 * W, y: head.hy1 * H }}
+                color={a.color}
+                style="stroke"
+                strokeWidth={a.strokeWidth * W}
+                strokeCap="round"
+              />
+              <Line
+                p1={{ x: a.x2 * W, y: a.y2 * H }}
+                p2={{ x: head.hx2 * W, y: head.hy2 * H }}
+                color={a.color}
+                style="stroke"
+                strokeWidth={a.strokeWidth * W}
+                strokeCap="round"
+              />
+            </>
+          ) : null}
+        </Group>
+      );
+    }
+    case 'rect':
+      return (
+        <Rect
+          x={a.x * W}
+          y={a.y * H}
+          width={a.w * W}
+          height={a.h * H}
+          style="stroke"
+          strokeWidth={a.strokeWidth * W}
+          color={a.color}
+        />
+      );
+    case 'ellipse':
+      return (
+        <Oval
+          x={a.x * W}
+          y={a.y * H}
+          width={a.w * W}
+          height={a.h * H}
+          style="stroke"
+          strokeWidth={a.strokeWidth * W}
+          color={a.color}
+        />
+      );
+    case 'text':
+    case 'note':
+    case 'stamp':
+    case 'date':
+      return <TextItem a={a} W={W} H={H} />;
+    case 'signature':
+      return (
+        <SignatureImage relPath={a.sigRelPath} x={a.x * W} y={a.y * H} w={a.w * W} h={a.w * a.aspect * W} />
+      );
+    case 'blur':
+      if (!base) return null;
+      return (
+        <Group clip={{ x: a.x * W, y: a.y * H, width: a.w * W, height: a.h * H }}>
+          <SkiaImage image={base} x={0} y={0} width={W} height={H} fit="fill">
+            <Blur blur={0.012 * W} />
+          </SkiaImage>
+        </Group>
+      );
+    case 'redact':
+      return <Rect x={a.x * W} y={a.y * H} width={a.w * W} height={a.h * H} color={REDACT_FILL} />;
+  }
+};
+
+export const AnnotationCanvas = ({
+  baseUri,
+  W,
+  H,
+  list,
+  draft,
+  selectedId,
+}: {
+  baseUri: string;
+  /** Display width/height of the letterboxed page. */
+  W: number;
+  H: number;
+  list: Annotation[];
+  draft: Draft | null;
+  selectedId: string | null;
+}) => {
+  const colors = useColors();
+  const base = useImage(baseUri);
+  if (!skiaAvailable || !base || W <= 0 || H <= 0) return null;
+
+  const selected = selectedId ? list.find((a) => a.id === selectedId) : null;
+  const selBounds = selected ? annotationBounds(selected) : null;
+
+  return (
+    <Canvas style={{ width: W, height: H }}>
+      <SkiaImage image={base} x={0} y={0} width={W} height={H} fit="fill" />
+      {list.map((a) => (
+        <AnnotationItem key={a.id} a={a} W={W} H={H} baseUri={baseUri} />
+      ))}
+      {draft?.kind === 'pen' || draft?.kind === 'highlight' ? (
+        <Path
+          path={pointsToSvgPath(draft.points ?? [], W, H)}
+          color={draft.color}
+          style="stroke"
+          strokeWidth={draft.strokeWidth * W}
+          strokeCap="round"
+          strokeJoin="round"
+          opacity={draft.kind === 'highlight' ? 0.4 : 1}
+        />
+      ) : null}
+      {draft &&
+      (draft.kind === 'underline' || draft.kind === 'strike' || draft.kind === 'arrow') &&
+      draft.x1 !== undefined ? (
+        <Line
+          p1={{ x: draft.x1! * W, y: draft.y1! * H }}
+          p2={{ x: draft.x2! * W, y: draft.y2! * H }}
+          color={draft.color}
+          style="stroke"
+          strokeWidth={draft.strokeWidth * W}
+          strokeCap="round"
+        />
+      ) : null}
+      {draft &&
+      (draft.kind === 'rect' ||
+        draft.kind === 'ellipse' ||
+        draft.kind === 'blur' ||
+        draft.kind === 'redact') &&
+      draft.x1 !== undefined ? (
+        <Rect
+          x={Math.min(draft.x1!, draft.x2!) * W}
+          y={Math.min(draft.y1!, draft.y2!) * H}
+          width={Math.abs(draft.x2! - draft.x1!) * W}
+          height={Math.abs(draft.y2! - draft.y1!) * H}
+          style="stroke"
+          strokeWidth={2}
+          color={draft.kind === 'redact' ? REDACT_FILL : draft.color}
+        />
+      ) : null}
+      {selBounds ? (
+        <Rect
+          x={selBounds.x * W - 4}
+          y={selBounds.y * H - 4}
+          width={selBounds.w * W + 8}
+          height={selBounds.h * H + 8}
+          style="stroke"
+          strokeWidth={1.5}
+          color={withAlpha(colors.primary, 0.9)}>
+          <DashPathEffect intervals={[6, 4]} />
+        </Rect>
+      ) : null}
+    </Canvas>
+  );
+};

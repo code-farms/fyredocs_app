@@ -633,7 +633,10 @@ export const TOOLS: Record<ToolId, ToolDefinition> = {
     route: '/sign-pdf',
     navGroup: 'security',
     keywords: ['signature', 'esign', 'autograph'],
-    bespoke: 'sign-pdf',
+    // Un-stubbed in Phase 7: anchor-placed visual signature (vector-
+    // preserving). Drag-anywhere placement lives in the Annotate editor.
+    optionsPanel: 'sign',
+    defaultOptions: { position: 'br', page: 0 },
     actionLabel: () => 'Sign PDF',
   },
 

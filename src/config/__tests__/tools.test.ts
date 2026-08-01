@@ -17,6 +17,13 @@ describe('getDocumentTools', () => {
     expect(ids.indexOf('pdf-metadata')).toBeLessThan(ids.indexOf('flatten-pdf'));
   });
 
+  it('includes sign-pdf now that Phase 7 un-stubbed it', () => {
+    const ids = getDocumentTools('pdf').map((t) => t.id);
+    expect(ids).toContain('sign-pdf');
+    // edit-pdf stays bespoke (its editing lives in the Annotate flow).
+    expect(ids).not.toContain('edit-pdf');
+  });
+
   it('excludes converters, bespoke tools, and scan-to-pdf', () => {
     const ids = getDocumentTools('pdf').map((t) => t.id);
     expect(ids).not.toContain('scan-to-pdf');

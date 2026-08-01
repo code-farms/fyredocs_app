@@ -107,6 +107,7 @@ export type OptionsPanelId =
   | 'scan'
   | 'metadata'
   | 'image-export'
+  | 'sign'
   | 'convert-info';
 
 export interface ToolDefinition {

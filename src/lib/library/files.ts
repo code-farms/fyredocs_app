@@ -52,6 +52,36 @@ export const writeTextFile = (relPath: string, text: string): number => {
   return dest.size ?? 0;
 };
 
+// Saved signatures (Phase 7) live in a SIBLING of docs/ on purpose:
+// sweepOrphans only walks the docs dir, so signature PNGs — which have no
+// documents row referencing them — are never reclaimed as orphans.
+const SIGNATURES_DIR = 'signatures';
+
+let signaturesEnsured = false;
+
+/** Relative library path for a saved signature's PNG bytes. */
+export const signatureRelPath = (id: string): string => `${SIGNATURES_DIR}/${id}.png`;
+
+/** Reads a library file's bytes as base64 (signature PNGs → data URLs). */
+export const readBase64File = (relPath: string): Promise<string> =>
+  LegacyFileSystem.readAsStringAsync(fileFor(relPath).uri, {
+    encoding: LegacyFileSystem.EncodingType.Base64,
+  });
+
+/** Writes base64 bytes (signature PNGs) into the library tree. */
+export const writeBase64File = async (relPath: string, base64: string): Promise<void> => {
+  if (!signaturesEnsured) {
+    new Directory(Paths.document, LIBRARY_ROOT, SIGNATURES_DIR).create({
+      intermediates: true,
+      idempotent: true,
+    });
+    signaturesEnsured = true;
+  }
+  await LegacyFileSystem.writeAsStringAsync(fileFor(relPath).uri, base64, {
+    encoding: LegacyFileSystem.EncodingType.Base64,
+  });
+};
+
 /**
  * Downloads a job/document URL into the library. Two stages by design:
  * legacy downloadAsync (cookie jar) into cache, then a modern move into the

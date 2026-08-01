@@ -92,6 +92,17 @@ export const normalizeOptions = (toolId: ToolId, options: ToolOptions) => {
       }
       return payload;
     }
+    case 'sign-pdf': {
+      // Keys mirror job-service's validateSignOptions and organize-pdf's
+      // signPDF (page 0 = last page server-side).
+      const opts = options as import('@/types').SignPdfOptions;
+      if (!opts.signatureData) throw new Error('Add a signature first.');
+      return {
+        signatureData: opts.signatureData,
+        position: opts.position || 'br',
+        page: opts.page ?? 0,
+      };
+    }
     case 'password-protect': {
       const password = (options as { password?: string }).password;
       if (!password) throw new Error('Password is required.');

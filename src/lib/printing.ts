@@ -3,9 +3,11 @@
  * until the dev client is rebuilt with it, the require throws and Print
  * actions hide themselves (same pattern as clipboard.ts / skiaAvailable).
  *
- * Paper size, margins, and orientation are chosen in the OS print dialog
- * (AirPrint on iOS, the Android print framework) — printFile only hands the
- * document over.
+ * Paper size, margins, orientation, and duplex (double-sided) are chosen in
+ * the OS print dialog (AirPrint on iOS, the Android print framework) —
+ * printFile only hands the document over. expo-print exposes no duplex
+ * option (verified against its PrintOptions type), so there is deliberately
+ * no parameter for it here.
  */
 
 type PrintModule = { printAsync: (options: { uri: string }) => Promise<void> };

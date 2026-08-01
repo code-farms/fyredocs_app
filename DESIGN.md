@@ -30,6 +30,8 @@ Allowlisted literals outside the token system:
 - `src/config/tools.ts` watermark ink — document content, not UI.
 - `src/lib/library/tagColors.ts` — tag colors are persisted content (stored
   on the tag row); they must not flip with the scheme.
+- `src/lib/annotate/inkColors.ts` — annotation ink is baked into exported
+  page pixels; it must be identical in both schemes.
 - `src/components/AnimatedSplash.tsx` — scheme-independent brand splash.
 - `shadowColor: '#000'` — shadows are black by convention.
 
@@ -90,7 +92,7 @@ including the camera HUD. Font scaling stays on (`maxFontSizeMultiplier`
 # Hex literals — expect ONLY the allowlist (colors.ts, tools.ts watermark,
 # AnimatedSplash, shadowColor lines):
 grep -rEn '#[0-9a-fA-F]{3,8}\b' src --include='*.tsx' --include='*.ts' \
-  | grep -vE 'theme/colors\.ts|__tests__|config/tools\.ts|AnimatedSplash\.tsx|shadowColor|library/tagColors\.ts'
+  | grep -vE 'theme/colors\.ts|__tests__|config/tools\.ts|AnimatedSplash\.tsx|shadowColor|library/tagColors\.ts|annotate/inkColors\.ts'
 
 # Tiny fonts — expect zero (Typography.tsx documents the ban):
 grep -rn 'text-\[1[01]px\]' src --include='*.tsx' | grep -v Typography.tsx

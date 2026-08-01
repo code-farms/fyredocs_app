@@ -89,7 +89,7 @@ export const loadImage = async (uri: string): Promise<SkImage | null> => {
  * that reject the size (or in constrained environments), and a slow-but-
  * correct CPU raster surface is better than a failed bake.
  */
-const makeSurface = (w: number, h: number): SkSurface | null => {
+export const makeSurface = (w: number, h: number): SkSurface | null => {
   const { Skia } = getSkiaModule();
   return Skia.Surface.MakeOffscreen(w, h) ?? Skia.Surface.Make(w, h);
 };
@@ -347,7 +347,7 @@ export const exportFilteredJpeg = async (
 };
 
 /** Encodes an SkImage as JPEG into the cache dir; shared bake/export tail. */
-const encodeJpegToCache = async (image: SkImage, fileName: string): Promise<BakedImage | null> => {
+export const encodeJpegToCache = async (image: SkImage, fileName: string): Promise<BakedImage | null> => {
   const { ImageFormat } = getSkiaModule();
   const base64 = image.encodeToBase64(ImageFormat.JPEG, 92);
   if (!base64) return null;
