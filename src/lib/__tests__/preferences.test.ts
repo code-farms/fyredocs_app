@@ -1,0 +1,65 @@
+/**
+ * Pins the preference store's pure invariants: corrupt/partial/legacy blobs
+ * merge safely over defaults, the camera-quality → JPEG map stays in sync
+ * with both consumers, and lockout math is time-boxed.
+ */
+
+import { captureJpegQuality, DEFAULT_PREFERENCES, mergePreferences } from '../preferences';
+import { nextLockoutMs } from '../lockout';
+
+// jest hoists mock calls above imports; the require inside the factory is
+// the official AsyncStorage mock recipe.
+jest.mock('@react-native-async-storage/async-storage', () =>
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock')
+);
+
+describe('mergePreferences', () => {
+  it('null/garbage input yields pristine defaults', () => {
+    expect(mergePreferences(null)).toEqual(DEFAULT_PREFERENCES);
+    expect(mergePreferences('nope')).toEqual(DEFAULT_PREFERENCES);
+    expect(mergePreferences(42)).toEqual(DEFAULT_PREFERENCES);
+  });
+
+  it('keeps known keys, drops unknown ones, resets wrong-typed values', () => {
+    const merged = mergePreferences({
+      autoEnhance: false,
+      defaultFilter: 'bw',
+      exportFormat: 'jpg',
+      bogusKey: 'ignored',
+      compressionQuality: 7, // wrong type → default
+    });
+    expect(merged.autoEnhance).toBe(false);
+    expect(merged.defaultFilter).toBe('bw');
+    expect(merged.exportFormat).toBe('jpg');
+    expect(merged.compressionQuality).toBe('medium');
+    expect('bogusKey' in merged).toBe(false);
+  });
+
+  it('partial blobs default the missing keys', () => {
+    const merged = mergePreferences({ secureDelete: true });
+    expect(merged.secureDelete).toBe(true);
+    expect(merged.ocrLanguage).toBe('eng');
+    expect(merged.cameraQuality).toBe('high');
+  });
+});
+
+describe('captureJpegQuality', () => {
+  it("maps tiers; 'high' preserves the pre-Phase-8 0.92", () => {
+    expect(captureJpegQuality('standard')).toBe(0.85);
+    expect(captureJpegQuality('high')).toBe(0.92);
+    expect(captureJpegQuality('max')).toBe(0.95);
+  });
+});
+
+describe('nextLockoutMs', () => {
+  it('no lockout before 5 failures, then 30s doubling capped at 8 minutes', () => {
+    expect(nextLockoutMs(0)).toBe(0);
+    expect(nextLockoutMs(4)).toBe(0);
+    expect(nextLockoutMs(5)).toBe(30_000);
+    expect(nextLockoutMs(6)).toBe(60_000);
+    expect(nextLockoutMs(8)).toBe(240_000);
+    expect(nextLockoutMs(9)).toBe(480_000);
+    expect(nextLockoutMs(50)).toBe(480_000); // capped — never permanent
+  });
+});

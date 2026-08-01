@@ -27,6 +27,11 @@ interface SortFilterSheetProps {
   value: LibraryFilters;
   onApply: (next: LibraryFilters) => void;
   tags: LocalTag[];
+  /** Phase 8 hidden-folders reveal. Applies IMMEDIATELY (not draft-parked):
+   *  the parent gates the ON transition behind requireUnlock, and the state
+   *  is session-only by design. Omitted = row not rendered (trash/cloud). */
+  showHidden?: boolean;
+  onToggleShowHidden?: (next: boolean) => void;
 }
 
 const Chip = ({
@@ -189,7 +194,15 @@ const FilterForm = ({
   );
 };
 
-export const SortFilterSheet = ({ visible, onClose, value, onApply, tags }: SortFilterSheetProps) => {
+export const SortFilterSheet = ({
+  visible,
+  onClose,
+  value,
+  onApply,
+  tags,
+  showHidden,
+  onToggleShowHidden,
+}: SortFilterSheetProps) => {
   // Parked until the sheet fully dismisses so the parent's re-render/query
   // never races the closing animation.
   const pendingRef = useRef<LibraryFilters | null>(null);
@@ -205,14 +218,24 @@ export const SortFilterSheet = ({ visible, onClose, value, onApply, tags }: Sort
         if (next) onApply(next);
       }}>
       {visible ? (
-        <FilterForm
-          value={value}
-          tags={tags}
-          onClose={onClose}
-          onRequestApply={(next) => {
-            pendingRef.current = next;
-          }}
-        />
+        <>
+          {onToggleShowHidden ? (
+            <View className="mb-1 flex-row items-center justify-between rounded-xl bg-muted px-3 py-2.5">
+              <Text variant="body-sm" className="font-medium">
+                Show hidden folders
+              </Text>
+              <Switch value={showHidden ?? false} onValueChange={onToggleShowHidden} />
+            </View>
+          ) : null}
+          <FilterForm
+            value={value}
+            tags={tags}
+            onClose={onClose}
+            onRequestApply={(next) => {
+              pendingRef.current = next;
+            }}
+          />
+        </>
       ) : null}
     </BottomSheet>
   );

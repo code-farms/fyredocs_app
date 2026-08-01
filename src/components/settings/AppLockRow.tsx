@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Alert, Switch, View } from 'react-native';
+import { Alert } from 'react-native';
 import { Fingerprint } from 'lucide-react-native';
 
 import { canUseBiometrics, isAppLockEnabled, setAppLockEnabled } from '@/auth/AppLock';
 import { useColors } from '@/theme/colors';
-import { Text } from '@/components/ui/Typography';
+import { SettingsSwitchRow } from '@/components/settings/SettingsRow';
 
 /** Biometric app-lock toggle. Guards on device capability before enabling. */
 export const AppLockRow = () => {
@@ -25,12 +25,11 @@ export const AppLockRow = () => {
   };
 
   return (
-    <View className="flex-row items-center py-3.5">
-      <Fingerprint size={20} color={colors.primary} />
-      <Text variant="body-lg" className="ml-3 flex-1">
-        App lock (biometric)
-      </Text>
-      <Switch value={lockEnabled} onValueChange={toggleLock} />
-    </View>
+    <SettingsSwitchRow
+      icon={<Fingerprint size={20} color={colors.primary} />}
+      label="App lock (biometric)"
+      value={lockEnabled}
+      onValueChange={(next) => void toggleLock(next)}
+    />
   );
 };

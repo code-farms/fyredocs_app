@@ -84,6 +84,13 @@ export const MIGRATIONS: string[] = [
   );
   CREATE VIRTUAL TABLE document_text_fts USING fts5(content, doc_id UNINDEXED, tokenize='unicode61 remove_diacritics 2');
   `,
+  // v2 → v3: folder security flags (Phase 8). locked = opening requires the
+  // app credential; hidden = the folder AND its subtree vanish from browsing,
+  // search, recents, and stats (queryBuilder.hiddenFolderExclusion).
+  `
+  ALTER TABLE folders ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE folders ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export const LATEST_VERSION = MIGRATIONS.length;

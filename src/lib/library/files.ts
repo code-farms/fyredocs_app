@@ -115,10 +115,27 @@ export const copyWithinLibrary = async (srcRel: string, destRel: string): Promis
 };
 
 /** Best-effort delete; a missing file is not an error (purge is idempotent). */
-export const deleteLibraryFile = (relPath: string): void => {
+/**
+ * Deletes a library file. `secure` zero-fills the bytes first (Phase 8) —
+ * an honest-best-effort logical overwrite: flash wear-leveling and
+ * copy-on-write filesystems can retain physical remnants regardless, which
+ * is why the setting's caption points at OS device encryption as the real
+ * protection. The swallow-errors contract stays: a failed overwrite still
+ * proceeds to delete.
+ */
+export const deleteLibraryFile = (relPath: string, opts?: { secure?: boolean }): void => {
   try {
     const file = fileFor(relPath);
-    if (file.exists) file.delete();
+    if (!file.exists) return;
+    if (opts?.secure) {
+      try {
+        const size = file.size ?? 0;
+        if (size > 0) file.write(new Uint8Array(size));
+      } catch {
+        // Overwrite failed (locked/odd file) — the delete below still runs.
+      }
+    }
+    file.delete();
   } catch {
     // Orphaned bytes are reclaimed by sweepOrphans; never fail a purge over this.
   }

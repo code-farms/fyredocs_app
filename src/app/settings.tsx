@@ -1,32 +1,260 @@
-import { ScrollView } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Pressable, ScrollView, View } from 'react-native';
 import Constants from 'expo-constants';
+import { Bell, KeyRound, Trash2 } from 'lucide-react-native';
 
+import { usePreferences } from '@/context/PreferencesContext';
+import { useAuth } from '@/auth/authContext';
+import { clearAppSecret, getSecretKind, type AppSecretKind } from '@/lib/appLockStore';
+import { FILTER_LABELS, FILTER_ORDER, type FilterId } from '@/lib/scanner/filters';
+import { skiaAvailable } from '@/lib/scanner/enhanceEngine';
+import { visionCameraAvailable } from '@/lib/scanner/vision';
+import { toast } from '@/lib/toast';
+import { useColors, withAlpha } from '@/theme/colors';
+import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Card } from '@/components/ui/Card';
+import { Segmented } from '@/components/ui/Segmented';
+import { Text } from '@/components/ui/Typography';
 import { AppLockRow } from '@/components/settings/AppLockRow';
-import { SettingsRow, SettingsSection } from '@/components/settings/SettingsRow';
+import { PinSetupSheet } from '@/components/settings/PinSetupSheet';
+import { SettingsRow, SettingsSection, SettingsSwitchRow } from '@/components/settings/SettingsRow';
 import { ThemeRow } from '@/components/settings/ThemeRow';
+import { requireUnlock } from '@/components/settings/UnlockHost';
 
 /**
- * Settings hub — every app preference lives here, grouped in sections. This
- * screen is the structural home for the Phase 8 roadmap: each future
- * preference is one more SettingsSection/SettingsRow (Scanning: default
- * filter, auto-enhance, camera quality · OCR: language · Export: default
- * format, compression quality · Security: PIN lock, lock folder, secure
- * delete · Backup: frequency, with Phase 9). Everything here is device-level
- * and guest-safe — no row may require an account.
+ * Settings hub — every app preference lives here, grouped in sections
+ * (Phase 8). Everything is device-level and guest-safe — no row requires an
+ * account, with two deliberate, labeled exceptions: Notifications (the feed
+ * itself is account-backed) and Backup (Phase 9) carry sign-in/coming-soon
+ * captions instead of hiding.
  */
+
+/** Segmented wrapped in a labeled block — the ThemeRow shape, reused. */
+const PickerBlock = <T extends string>({
+  label,
+  caption,
+  value,
+  onChange,
+  options,
+  last = false,
+}: {
+  label: string;
+  caption?: string;
+  value: T;
+  onChange: (v: T) => void;
+  options: { label: string; value: T }[];
+  last?: boolean;
+}) => (
+  <View className={`py-3.5 ${last ? '' : 'border-b border-border'}`}>
+    <Text variant="body-lg" className="mb-2">
+      {label}
+    </Text>
+    <Segmented value={value} onChange={onChange} options={options} />
+    {caption ? (
+      <Text variant="caption" tone="muted" className="mt-2">
+        {caption}
+      </Text>
+    ) : null}
+  </View>
+);
+
+/** PIN/passcode management row: set → change/remove, both unlock-gated. */
+const PinRow = () => {
+  const colors = useColors();
+  const [kind, setKind] = useState<AppSecretKind | null>(null);
+  const [setupOpen, setSetupOpen] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void getSecretKind().then(setKind);
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
+
+  const openSetup = async () => {
+    if (kind && !(await requireUnlock('Verify to change your app code.'))) return;
+    setSetupOpen(true);
+  };
+
+  const remove = async () => {
+    if (!(await requireUnlock('Verify to remove your app code.'))) return;
+    await clearAppSecret();
+    setKind(null);
+    toast.success('App code removed');
+  };
+
+  return (
+    <>
+      <SettingsRow
+        icon={<KeyRound size={20} color={colors.primary} />}
+        label="PIN / passcode"
+        caption="Locks the app; also guards locked folders."
+        value={kind === 'pin' ? 'PIN set' : kind === 'password' ? 'Passcode set' : 'Off'}
+        onPress={() => void openSetup()}
+      />
+      {kind ? <SettingsRow label="Remove PIN / passcode" onPress={() => void remove()} /> : null}
+      {setupOpen ? (
+        <PinSetupSheet
+          visible
+          onClose={() => setSetupOpen(false)}
+          onSaved={(saved) => {
+            setKind(saved);
+            setSetupOpen(false);
+          }}
+        />
+      ) : null}
+    </>
+  );
+};
+
 export default function SettingsScreen() {
+  const { prefs, setPref } = usePreferences();
+  const { isAuthenticated } = useAuth();
+  const colors = useColors();
+  const [filterPickerOpen, setFilterPickerOpen] = useState(false);
+
   return (
     <ScrollView className="flex-1 bg-background" contentContainerClassName="px-4 pb-12 pt-4">
-      <SettingsSection title="Appearance">
+      {skiaAvailable || visionCameraAvailable ? (
+        <SettingsSection title="Scanning">
+          <Card className="py-0">
+            {skiaAvailable ? (
+              <>
+                <SettingsSwitchRow
+                  label="Auto-enhance new scans"
+                  caption="Bake the default filter onto every captured page."
+                  value={prefs.autoEnhance}
+                  onValueChange={(v) => setPref('autoEnhance', v)}
+                />
+                <SettingsRow
+                  label="Default filter"
+                  value={FILTER_LABELS[prefs.defaultFilter]}
+                  onPress={() => setFilterPickerOpen(true)}
+                  last={!visionCameraAvailable}
+                />
+              </>
+            ) : null}
+            {visionCameraAvailable ? (
+              <PickerBlock
+                label="Camera quality"
+                caption="Higher quality = larger scans and slower processing."
+                value={prefs.cameraQuality}
+                onChange={(v) => setPref('cameraQuality', v)}
+                options={[
+                  { label: 'Standard', value: 'standard' },
+                  { label: 'High', value: 'high' },
+                  { label: 'Maximum', value: 'max' },
+                ]}
+                last
+              />
+            ) : null}
+          </Card>
+        </SettingsSection>
+      ) : null}
+
+      <SettingsSection title="OCR">
         <Card className="py-0">
-          <ThemeRow />
+          <PickerBlock
+            label="Text recognition language"
+            caption="Used by scanner OCR. The OCR tool itself is English-only for now."
+            value={prefs.ocrLanguage}
+            onChange={(v) => setPref('ocrLanguage', v)}
+            options={[
+              { label: 'English', value: 'eng' },
+              { label: 'Deutsch', value: 'deu' },
+              { label: 'Français', value: 'fra' },
+              { label: 'Español', value: 'spa' },
+              { label: 'हिन्दी', value: 'hin' },
+            ]}
+            last
+          />
+        </Card>
+      </SettingsSection>
+
+      <SettingsSection title="Export">
+        <Card className="py-0">
+          <PickerBlock
+            label="Default image format"
+            value={prefs.exportFormat}
+            onChange={(v) => setPref('exportFormat', v)}
+            options={[
+              { label: 'PNG', value: 'png' },
+              { label: 'JPG', value: 'jpg' },
+              { label: 'TIFF', value: 'tiff' },
+            ]}
+          />
+          <PickerBlock
+            label="Default image quality"
+            value={prefs.exportDpi}
+            onChange={(v) => setPref('exportDpi', v)}
+            options={[
+              { label: 'Standard (150 dpi)', value: '150' },
+              { label: 'High (300 dpi)', value: '300' },
+              { label: 'Print (600 dpi)', value: '600' },
+            ]}
+          />
+          <PickerBlock
+            label="Compression quality"
+            value={prefs.compressionQuality}
+            onChange={(v) => setPref('compressionQuality', v)}
+            options={[
+              { label: 'Low', value: 'low' },
+              { label: 'Medium', value: 'medium' },
+              { label: 'High', value: 'high' },
+              { label: 'Extreme', value: 'extreme' },
+            ]}
+            last
+          />
         </Card>
       </SettingsSection>
 
       <SettingsSection title="Security">
         <Card className="py-0">
           <AppLockRow />
+          <PinRow />
+          <SettingsSwitchRow
+            icon={<Trash2 size={20} color={colors.primary} />}
+            label="Secure delete"
+            caption="Overwrite file contents before deleting. Modern flash storage can keep remnants — the OS's device encryption is the real protection."
+            value={prefs.secureDelete}
+            onValueChange={(v) => setPref('secureDelete', v)}
+            last
+          />
+        </Card>
+      </SettingsSection>
+
+      <SettingsSection title="Appearance">
+        <Card className="py-0">
+          <ThemeRow />
+        </Card>
+      </SettingsSection>
+
+      <SettingsSection title="Notifications">
+        <Card className="py-0">
+          <SettingsSwitchRow
+            icon={<Bell size={20} color={colors.primary} />}
+            label="In-app notifications"
+            caption={
+              isAuthenticated
+                ? 'Checks for job updates while the app is open. There are no push notifications.'
+                : 'Sign in to receive job notifications. There are no push notifications.'
+            }
+            value={prefs.notificationsEnabled}
+            onValueChange={(v) => setPref('notificationsEnabled', v)}
+            disabled={!isAuthenticated}
+            last
+          />
+        </Card>
+      </SettingsSection>
+
+      <SettingsSection title="Backup">
+        <Card className="py-0">
+          <SettingsRow
+            label="Backup frequency"
+            caption="Activates with cloud sync (coming soon)."
+            value="Off"
+            last
+          />
         </Card>
       </SettingsSection>
 
@@ -35,6 +263,35 @@ export default function SettingsScreen() {
           <SettingsRow label="Version" value={Constants.expoConfig?.version ?? '—'} last />
         </Card>
       </SettingsSection>
+
+      {filterPickerOpen ? (
+        <BottomSheet visible onClose={() => setFilterPickerOpen(false)} title="Default filter">
+          <View className="flex-row flex-wrap gap-2 pb-2">
+            {FILTER_ORDER.map((id: FilterId) => {
+              const active = prefs.defaultFilter === id;
+              return (
+                <Pressable
+                  key={id}
+                  onPress={() => {
+                    setPref('defaultFilter', id);
+                    setFilterPickerOpen(false);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  className="rounded-xl border px-3 py-2"
+                  style={{
+                    borderColor: active ? colors.primary : colors.border,
+                    backgroundColor: active ? withAlpha(colors.primary, 0.12) : 'transparent',
+                  }}>
+                  <Text variant="body-sm" className={active ? 'font-semibold' : undefined}>
+                    {FILTER_LABELS[id]}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </BottomSheet>
+      ) : null}
     </ScrollView>
   );
 }

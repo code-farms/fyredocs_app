@@ -19,6 +19,21 @@ export interface BuiltQuery {
 export const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`);
 
 /**
+ * WHERE fragment excluding documents inside hidden-folder SUBTREES (Phase 8).
+ * A recursive CTE walks down from every hidden folder so nesting a normal
+ * folder inside a hidden one hides its contents too. Root documents pass.
+ * Applied by list/recents/text-search/stats alike — one leak path is all it
+ * takes, so every read goes through this fragment unless includeHidden.
+ * `col` is the (possibly table-qualified) folder_id column.
+ */
+export const hiddenExclusion = (col = 'folder_id'): string =>
+  `(${col} IS NULL OR ${col} NOT IN (` +
+  'WITH RECURSIVE hidden_tree(id) AS (' +
+  'SELECT id FROM folders WHERE hidden = 1 ' +
+  'UNION ALL SELECT f.id FROM folders f JOIN hidden_tree h ON f.parent_id = h.id' +
+  ') SELECT id FROM hidden_tree))';
+
+/**
  * SELECT for documents. Filter semantics documented on LibraryQuery.
  * Default browsing hides archived AND trashed documents.
  */
@@ -86,6 +101,10 @@ export const buildListDocuments = (query: LibraryQuery): BuiltQuery => {
     where.push('favorite = 1');
   }
 
+  if (!query.includeHidden) {
+    where.push(hiddenExclusion());
+  }
+
   const order: string[] = [];
   if (query.trashed) {
     order.push('trashed_at DESC');
@@ -117,6 +136,7 @@ export const buildListDocuments = (query: LibraryQuery): BuiltQuery => {
 export const buildRecentDocuments = (limit: number): BuiltQuery => ({
   sql:
     'SELECT * FROM documents WHERE trashed_at IS NULL AND archived = 0 ' +
+    `AND ${hiddenExclusion()} ` +
     'ORDER BY COALESCE(last_opened_at, created_at) DESC LIMIT ?',
   params: [limit],
 });
@@ -222,6 +242,7 @@ export const buildTextSearch = (matchExpr: string, limit = 20): { sql: string; p
     'SELECT d.*, snippet(document_text_fts, 0, \'\', \'\', \'…\', 12) AS snippet ' +
     'FROM document_text_fts JOIN documents d ON d.id = document_text_fts.doc_id ' +
     'WHERE document_text_fts MATCH ? AND d.trashed_at IS NULL AND d.archived = 0 ' +
+    `AND ${hiddenExclusion('d.folder_id')} ` +
     'ORDER BY rank LIMIT ?',
   params: [matchExpr, limit],
 });

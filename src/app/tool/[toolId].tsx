@@ -19,6 +19,8 @@ import { useLocalDocument } from '@/hooks/useLibrary';
 import { toAbsoluteUri } from '@/lib/library/files';
 import { stripExtension } from '@/lib/library/ids';
 import { linkServerDocument, saveJobResultToLibrary } from '@/lib/library/importers';
+import { getPreferences } from '@/lib/preferences';
+import { resolveDefaultOptions } from '@/lib/toolDefaults';
 import { captureImage, isImageTool, pickDocuments, pickImages } from '@/lib/filePicker';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { useJob } from '@/hooks/useJob';
@@ -54,7 +56,9 @@ export default function ToolScreen() {
   const tool = getToolById(toolId as ToolId);
 
   const [files, setFiles] = useState<PickedFile[]>([]);
-  const [options, setOptions] = useState<ToolOptions>((tool?.defaultOptions as ToolOptions) ?? {});
+  const [options, setOptions] = useState<ToolOptions>(
+    tool ? resolveDefaultOptions(tool, getPreferences()) : {}
+  );
   const [phase, setPhase] = useState<Phase>('select');
   const [downloading, setDownloading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -159,7 +163,7 @@ export default function ToolScreen() {
     upload.reset();
     job.resetJob();
     setFiles([]);
-    setOptions((tool.defaultOptions as ToolOptions) ?? {});
+    setOptions(resolveDefaultOptions(tool, getPreferences()));
     setPhase('select');
   };
 

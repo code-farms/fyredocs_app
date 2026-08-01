@@ -15,19 +15,42 @@ import {
   escapeLike,
   folderPath,
   ftsMatchExpr,
+  hiddenExclusion,
   wouldCreateCycle,
 } from '../queryBuilder';
 import { LATEST_VERSION, MIGRATIONS } from '../schema';
 import { rowToDocument, type DocumentRow } from '../types';
+
+describe('hiddenExclusion (Phase 8)', () => {
+  it('recursively excludes hidden-folder subtrees, passes root documents', () => {
+    expect(hiddenExclusion()).toBe(
+      '(folder_id IS NULL OR folder_id NOT IN (' +
+        'WITH RECURSIVE hidden_tree(id) AS (' +
+        'SELECT id FROM folders WHERE hidden = 1 ' +
+        'UNION ALL SELECT f.id FROM folders f JOIN hidden_tree h ON f.parent_id = h.id' +
+        ') SELECT id FROM hidden_tree))'
+    );
+    expect(hiddenExclusion('d.folder_id')).toContain('(d.folder_id IS NULL OR d.folder_id NOT IN');
+  });
+});
 
 describe('buildListDocuments', () => {
   it('default browsing excludes trashed AND archived, sorts date desc with pinned first', () => {
     const { sql, params } = buildListDocuments({});
     expect(sql).toBe(
       'SELECT * FROM documents WHERE trashed_at IS NULL AND archived = 0 ' +
+        `AND ${hiddenExclusion()} ` +
         'ORDER BY pinned DESC, created_at DESC, created_at DESC, id'
     );
     expect(params).toEqual([]);
+  });
+
+  it('includeHidden drops the hidden-subtree exclusion (unlock-gated flows only)', () => {
+    expect(buildListDocuments({ includeHidden: true }).sql).not.toContain('hidden_tree');
+    expect(buildListDocuments({}).sql).toContain('hidden_tree');
+    // The other read paths carry the exclusion too — every one is a leak path.
+    expect(buildRecentDocuments(5).sql).toContain('hidden_tree');
+    expect(buildTextSearch('"x"*').sql).toContain('hidden_tree');
   });
 
   it('substring search is LIKE-escaped and case-insensitive', () => {
@@ -250,6 +273,12 @@ describe('schema', () => {
     expect(ddl).toContain('idx_documents_name');
   });
 
+  it('migration 3 adds folder security flags', () => {
+    const ddl = MIGRATIONS[2];
+    expect(ddl).toContain('ALTER TABLE folders ADD COLUMN locked INTEGER NOT NULL DEFAULT 0');
+    expect(ddl).toContain('ALTER TABLE folders ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0');
+  });
+
   it('migration 2 adds the text store + FTS5 index', () => {
     const ddl = MIGRATIONS[1];
     expect(ddl).toContain('CREATE TABLE document_text');
@@ -287,6 +316,7 @@ describe('buildTextSearch', () => {
       "SELECT d.*, snippet(document_text_fts, 0, '', '', '…', 12) AS snippet " +
         'FROM document_text_fts JOIN documents d ON d.id = document_text_fts.doc_id ' +
         'WHERE document_text_fts MATCH ? AND d.trashed_at IS NULL AND d.archived = 0 ' +
+        `AND ${hiddenExclusion('d.folder_id')} ` +
         'ORDER BY rank LIMIT ?'
     );
     expect(params).toEqual(['"invoice"*', 20]);

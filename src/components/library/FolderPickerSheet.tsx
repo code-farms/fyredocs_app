@@ -49,7 +49,9 @@ export const FolderPickerSheet = ({
   // the sheet (and its level state) unmounts before the prompt confirms.
   const createParentRef = useRef<string | null>(null);
 
-  const all = useMemo(() => folders.data ?? [], [folders.data]);
+  // Hidden folders never appear as move targets — moving a doc into one
+  // should be a deliberate act from the (unlocked) Files view, not a picker.
+  const all = useMemo(() => (folders.data ?? []).filter((f) => !f.hidden), [folders.data]);
   const children = useMemo(
     () => all.filter((f) => f.parentId === level).sort((a, b) => a.name.localeCompare(b.name)),
     [all, level]

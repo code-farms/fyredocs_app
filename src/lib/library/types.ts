@@ -46,6 +46,10 @@ export interface LocalFolder {
   id: string;
   parentId: string | null;
   name: string;
+  /** Opening requires the app credential (Phase 8). */
+  locked: boolean;
+  /** Folder + subtree excluded from browsing/search/recents/stats. */
+  hidden: boolean;
   createdAt: number;
   updatedAt: number;
 }
@@ -96,6 +100,9 @@ export interface LibraryQuery {
   pinnedFirst?: boolean;
   limit?: number;
   offset?: number;
+  /** Include documents inside hidden-folder subtrees (Phase 8). Off by
+   *  default — set only after requireUnlock (the Files "show hidden" flow). */
+  includeHidden?: boolean;
 }
 
 export interface LibraryStats {
@@ -156,6 +163,8 @@ export interface FolderRow {
   id: string;
   parent_id: string | null;
   name: string;
+  locked: number;
+  hidden: number;
   created_at: number;
   updated_at: number;
 }
@@ -164,6 +173,8 @@ export const rowToFolder = (r: FolderRow): LocalFolder => ({
   id: r.id,
   parentId: r.parent_id,
   name: r.name,
+  locked: r.locked === 1,
+  hidden: r.hidden === 1,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });

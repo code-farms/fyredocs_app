@@ -192,6 +192,15 @@ export const useLibraryMutations = () => {
       onSuccess: invalidateDocs,
       ...LOCAL,
     }),
+    setFolderFlags: useMutation({
+      mutationFn: ({ id, flags }: { id: string; flags: { locked?: boolean; hidden?: boolean } }) =>
+        store.setFolderFlags(id, flags),
+      onSuccess: () => {
+        invalidateFolders();
+        invalidateDocs(); // hidden flags change which documents list/count
+      },
+      ...LOCAL,
+    }),
     setText: useMutation({
       mutationFn: ({
         docId,

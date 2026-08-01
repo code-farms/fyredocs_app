@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  EyeOff,
   FolderInput,
   FolderLock,
   FolderPen,
@@ -39,6 +40,7 @@ import { DocumentRow } from '@/components/library/DocumentRow';
 import { FolderRow } from '@/components/library/FolderRow';
 import { FolderPickerSheet } from '@/components/library/FolderPickerSheet';
 import { SortFilterSheet } from '@/components/library/SortFilterSheet';
+import { hasAppCredential, requireUnlock } from '@/components/settings/UnlockHost';
 import { TagsEditorSheet } from '@/components/library/TagsEditorSheet';
 import {
   DEFAULT_FILTERS,
@@ -87,6 +89,8 @@ export default function FilesScreen() {
   // ── Device state ──────────────────────────────────────────────────────────
   const [folderId, setFolderId] = useState<string | 'root'>('root');
   const [filters, setFilters] = useState<LibraryFilters>(DEFAULT_FILTERS);
+  // Session-only on purpose: hidden folders re-hide on every app launch.
+  const [showHidden, setShowHidden] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
   const [docActionsFor, setDocActionsFor] = useState<LocalDocument | null>(null);
   const [folderActionsFor, setFolderActionsFor] = useState<LocalFolder | null>(null);
@@ -124,8 +128,9 @@ export default function FilesScreen() {
         // Search is library-wide: folder scope drops while a query is active.
         folderId: searching ? undefined : folderId,
         trashed: false,
+        ...(showHidden ? { includeHidden: true } : {}),
       }),
-    [filters, q, searching, folderId]
+    [filters, q, searching, folderId, showHidden]
   );
   const deviceDocs = useLocalLibrary(deviceQuery, view === 'device');
   // Phase 5: FTS over extracted text — surfaces as a "Found in text" section
@@ -158,14 +163,17 @@ export default function FilesScreen() {
   const breadcrumb = folderPath(allFolders, folderId === 'root' ? null : folderId);
 
   const childFolders = useMemo(() => {
+    // Hidden folders exist only while "show hidden" is on (Phase 8) —
+    // including in search, which lists folders library-wide.
+    const visible = allFolders.filter((f) => showHidden || !f.hidden);
     if (searching) {
       const needle = q.trim().toLowerCase();
-      return allFolders.filter((f) => f.name.toLowerCase().includes(needle));
+      return visible.filter((f) => f.name.toLowerCase().includes(needle));
     }
-    return allFolders
+    return visible
       .filter((f) => f.parentId === (folderId === 'root' ? null : folderId))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [allFolders, folderId, q, searching]);
+  }, [allFolders, folderId, q, searching, showHidden]);
 
   const activeFilterCount = countActiveFilters(filters);
 
@@ -210,6 +218,64 @@ export default function FilesScreen() {
     },
   ];
 
+  // Opening (or managing) a locked folder demands the app credential first.
+  const openFolder = (folder: LocalFolder) => {
+    if (!folder.locked) {
+      setQ('');
+      setFolderId(folder.id);
+      return;
+    }
+    void requireUnlock(`Unlock "${folder.name}" to open it.`).then((ok) => {
+      if (ok) {
+        setQ('');
+        setFolderId(folder.id);
+      }
+    });
+  };
+
+  const guardedFolderAction = (folder: LocalFolder, reason: string, action: () => void) => {
+    if (!folder.locked && !folder.hidden) {
+      action();
+      return;
+    }
+    void requireUnlock(reason).then((ok) => {
+      if (ok) action();
+    });
+  };
+
+  const toggleFolderFlag = async (folder: LocalFolder, flag: 'locked' | 'hidden') => {
+    const enabling = flag === 'locked' ? !folder.locked : !folder.hidden;
+    if (enabling && !(await hasAppCredential())) {
+      toast.error('Set up biometric lock or a PIN in Settings first.');
+      return;
+    }
+    const ok = await requireUnlock(
+      flag === 'locked'
+        ? enabling
+          ? `Lock "${folder.name}"?`
+          : `Unlock "${folder.name}" permanently?`
+        : enabling
+          ? `Hide "${folder.name}" and everything inside it?`
+          : `Unhide "${folder.name}"?`
+    );
+    if (!ok) return;
+    libMut.setFolderFlags.mutate(
+      { id: folder.id, flags: { [flag]: enabling } },
+      {
+        onSuccess: () =>
+          toast.success(
+            flag === 'locked'
+              ? enabling
+                ? 'Folder locked'
+                : 'Folder unlocked'
+              : enabling
+                ? 'Folder hidden'
+                : 'Folder visible again'
+          ),
+      }
+    );
+  };
+
   const folderSheetActions = (folder: LocalFolder): SheetAction[] => [
     {
       label: 'New subfolder',
@@ -219,24 +285,47 @@ export default function FilesScreen() {
         setNewFolderOpen(true);
       },
     },
-    { label: 'Rename', icon: FolderPen, onPress: () => setRenameFolder(folder) },
+    {
+      label: 'Rename',
+      icon: FolderPen,
+      onPress: () =>
+        guardedFolderAction(folder, `Unlock "${folder.name}" to rename it.`, () =>
+          setRenameFolder(folder)
+        ),
+    },
+    {
+      label: folder.locked ? 'Remove folder lock' : 'Lock folder',
+      icon: FolderLock,
+      onPress: () => void toggleFolderFlag(folder, 'locked'),
+    },
+    {
+      label: folder.hidden ? 'Unhide folder' : 'Hide folder',
+      icon: EyeOff,
+      onPress: () => void toggleFolderFlag(folder, 'hidden'),
+    },
     {
       label: 'Delete folder',
       icon: Trash2,
       destructive: true,
       onPress: () =>
-        void confirm({
-          title: `Delete "${folder.name}"?`,
-          message: 'Folders inside will also be deleted. Documents move out — nothing is deleted.',
-          confirmLabel: 'Delete folder',
-          destructive: true,
-        }).then((ok) => {
-          if (ok) {
-            libMut.deleteFolder.mutate(folder.id, {
-              onSuccess: () => toast.success('Folder deleted'),
-            });
-            if (folderId === folder.id) setFolderId(folder.parentId ?? 'root');
-          }
+        // Deleting moves documents to the parent — for a hidden folder that
+        // UNHIDES them, so the delete itself is credential-gated.
+        guardedFolderAction(folder, `Unlock "${folder.name}" to delete it.`, () => {
+          void confirm({
+            title: `Delete "${folder.name}"?`,
+            message: folder.hidden
+              ? 'Folders inside will also be deleted. Documents move out — and become visible again.'
+              : 'Folders inside will also be deleted. Documents move out — nothing is deleted.',
+            confirmLabel: 'Delete folder',
+            destructive: true,
+          }).then((ok) => {
+            if (ok) {
+              libMut.deleteFolder.mutate(folder.id, {
+                onSuccess: () => toast.success('Folder deleted'),
+              });
+              if (folderId === folder.id) setFolderId(folder.parentId ?? 'root');
+            }
+          });
         }),
     },
   ];
@@ -360,10 +449,9 @@ export default function FilesScreen() {
             return (
               <FolderRow
                 name={item.folder.name}
-                onPress={() => {
-                  setQ('');
-                  setFolderId(item.folder.id);
-                }}
+                locked={item.folder.locked}
+                hidden={item.folder.hidden}
+                onPress={() => openFolder(item.folder)}
                 onOverflow={() => setFolderActionsFor(item.folder)}
               />
             );
@@ -636,6 +724,16 @@ export default function FilesScreen() {
         value={filters}
         onApply={setFilters}
         tags={localTags.data ?? []}
+        showHidden={showHidden}
+        onToggleShowHidden={(next) => {
+          if (!next) {
+            setShowHidden(false);
+            return;
+          }
+          void requireUnlock('Show hidden folders?').then((ok) => {
+            if (ok) setShowHidden(true);
+          });
+        }}
       />
 
       <ActionSheet

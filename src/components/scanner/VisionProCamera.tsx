@@ -7,6 +7,7 @@ import { LiveDetection, detectQuadInLuma, subsampleLuma } from '@/lib/scanner/de
 import { orientQuadToUp, orientedDims } from '@/lib/scanner/frameTransform';
 import { Quad } from '@/lib/scanner/quad';
 import { getVisionCamera } from '@/lib/scanner/vision';
+import { captureJpegQuality, getPreferences } from '@/lib/preferences';
 import { FlashSetting } from '@/components/scanner/FlashControl';
 import { LiveQuadOverlay } from '@/components/scanner/LiveQuadOverlay';
 
@@ -94,10 +95,19 @@ export const VisionProCamera = forwardRef<VisionProCameraRef, Props>(
     );
 
     // Full-res photos at 4:3 — the same aspect as the frame stream below, so
-    // a quad detected live lines up with the captured pixels.
+    // a quad detected live lines up with the captured pixels. The quality
+    // pref (Phase 8) only picks WITHIN the 4:3 family for that reason; the
+    // JPEG factor here must match the EXIF-bake re-encode in
+    // ScanSessionContext (captureJpegQuality), or this setting is capped there.
+    const cameraQuality = getPreferences().cameraQuality;
     const photoOutput = usePhotoOutput({
-      targetResolution: CommonResolutions.UHD_4_3,
-      quality: 0.92,
+      targetResolution:
+        cameraQuality === 'standard'
+          ? CommonResolutions.FHD_4_3
+          : cameraQuality === 'max'
+            ? CommonResolutions.HIGHEST_4_3
+            : CommonResolutions.UHD_4_3,
+      quality: captureJpegQuality(cameraQuality),
       qualityPrioritization: 'balanced',
     });
 

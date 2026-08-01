@@ -75,7 +75,12 @@
       "expo-image",
       "expo-status-bar",
       "expo-web-browser",
-      "expo-sqlite",
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
+        }
+      ],
       "expo-mail-composer"
     ],
     "experiments": {

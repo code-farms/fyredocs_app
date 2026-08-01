@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, Switch, View } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
 
 import { useColors } from '@/theme/colors';
@@ -13,13 +13,19 @@ import { Text } from '@/components/ui/Typography';
 export const SettingsRow = ({
   icon,
   label,
+  caption,
   value,
+  right,
   onPress,
   last = false,
 }: {
   icon?: ReactNode;
   label: string;
+  /** Small muted line under the label — honest-limitation notes live here. */
+  caption?: string;
   value?: string;
+  /** Trailing control (Switch etc.) — replaces the value/chevron slot. */
+  right?: ReactNode;
   onPress?: () => void;
   /** Suppresses the divider under the final row of a card. */
   last?: boolean;
@@ -32,18 +38,55 @@ export const SettingsRow = ({
       accessibilityRole={onPress ? 'button' : undefined}
       className={`flex-row items-center py-3.5 active:opacity-60 ${last ? '' : 'border-b border-border'}`}>
       {icon}
-      <Text variant="body-lg" className={`flex-1 ${icon ? 'ml-3' : ''}`}>
-        {label}
-      </Text>
-      {value ? (
-        <Text tone="muted" className="mr-1">
-          {value}
-        </Text>
-      ) : null}
-      {onPress ? <ChevronRight size={18} color={colors.mutedForeground} /> : null}
+      <View className={`flex-1 ${icon ? 'ml-3' : ''}`}>
+        <Text variant="body-lg">{label}</Text>
+        {caption ? (
+          <Text variant="caption" tone="muted" className="mt-0.5">
+            {caption}
+          </Text>
+        ) : null}
+      </View>
+      {right ?? (
+        <>
+          {value ? (
+            <Text tone="muted" className="mr-1">
+              {value}
+            </Text>
+          ) : null}
+          {onPress ? <ChevronRight size={18} color={colors.mutedForeground} /> : null}
+        </>
+      )}
     </Pressable>
   );
 };
+
+/** Switch-controlled row — the trailing-toggle shape AppLockRow/ThemeRow used
+ *  to hand-roll, with the divider behavior every other row gets. */
+export const SettingsSwitchRow = ({
+  icon,
+  label,
+  caption,
+  value,
+  onValueChange,
+  disabled,
+  last = false,
+}: {
+  icon?: ReactNode;
+  label: string;
+  caption?: string;
+  value: boolean;
+  onValueChange: (next: boolean) => void;
+  disabled?: boolean;
+  last?: boolean;
+}) => (
+  <SettingsRow
+    icon={icon}
+    label={label}
+    caption={caption}
+    last={last}
+    right={<Switch value={value} onValueChange={onValueChange} disabled={disabled} />}
+  />
+);
 
 /** Section wrapper: small muted title above a card of rows. */
 export const SettingsSection = ({ title, children }: { title: string; children: ReactNode }) => (

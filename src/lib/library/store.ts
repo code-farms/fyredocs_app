@@ -17,11 +17,13 @@ import {
   sweepOrphans,
 } from './files';
 import { duplicateName, newId } from './ids';
+import { getPreferences } from '@/lib/preferences';
 import {
   buildFolderSubtree,
   buildListDocuments,
   buildRecentDocuments,
   buildTextSearch,
+  hiddenExclusion,
   buildUpdateDocument,
   ftsMatchExpr,
   wouldCreateCycle,
@@ -211,8 +213,9 @@ export const purgeDocument = async (id: string): Promise<void> => {
   if (!doc) return;
   await getDb().runAsync('DELETE FROM document_text_fts WHERE doc_id = ?', [id]);
   await getDb().runAsync('DELETE FROM documents WHERE id = ?', [id]);
-  deleteLibraryFile(doc.filePath);
-  if (doc.thumbnailPath) deleteLibraryFile(doc.thumbnailPath);
+  const secure = getPreferences().secureDelete;
+  deleteLibraryFile(doc.filePath, { secure });
+  if (doc.thumbnailPath) deleteLibraryFile(doc.thumbnailPath, { secure });
 };
 
 /** Local trash retention — the server has none, so the device enforces its own. */
@@ -225,6 +228,13 @@ export const purgeExpiredTrash = async (days: number): Promise<number> => {
   );
   for (const row of rows) {
     await purgeDocument(row.id);
+  }
+  if (rows.length > 0 && getPreferences().secureDelete) {
+    // Deleted rows (incl. OCR text) linger in the WAL until checkpointed —
+    // truncate it after a secure-delete sweep so the journal forgets too.
+    await getDb()
+      .execAsync('PRAGMA wal_checkpoint(TRUNCATE);')
+      .catch(() => {});
   }
   return rows.length;
 };
@@ -297,11 +307,12 @@ export const touchLastOpened = async (id: string): Promise<void> => {
 export const libraryStats = async (): Promise<LibraryStats> => {
   await ready();
   const row = await getDb().getFirstAsync<{ documents: number; trashed: number; totalBytes: number | null }>(
+    // Hidden subtrees stay out of the counts too — stats are a leak path.
     `SELECT
        SUM(CASE WHEN trashed_at IS NULL THEN 1 ELSE 0 END) AS documents,
        SUM(CASE WHEN trashed_at IS NOT NULL THEN 1 ELSE 0 END) AS trashed,
        SUM(file_size) AS totalBytes
-     FROM documents`
+     FROM documents WHERE ${hiddenExclusion()}`
   );
   return {
     documents: row?.documents ?? 0,
@@ -329,12 +340,35 @@ export const createFolder = async (name: string, parentId: string | null = null)
     now,
     now,
   ]);
-  return { id, parentId, name, createdAt: now, updatedAt: now };
+  return { id, parentId, name, locked: false, hidden: false, createdAt: now, updatedAt: now };
 };
 
 export const renameFolder = async (id: string, name: string): Promise<void> => {
   await ready();
   await getDb().runAsync('UPDATE folders SET name = ?, updated_at = ? WHERE id = ?', [name, Date.now(), id]);
+};
+
+/** Folder security flags (Phase 8). Callers gate these behind requireUnlock —
+ *  the store just persists. */
+export const setFolderFlags = async (
+  id: string,
+  flags: { locked?: boolean; hidden?: boolean }
+): Promise<void> => {
+  await ready();
+  const sets: string[] = [];
+  const params: (string | number)[] = [];
+  if (flags.locked !== undefined) {
+    sets.push('locked = ?');
+    params.push(flags.locked ? 1 : 0);
+  }
+  if (flags.hidden !== undefined) {
+    sets.push('hidden = ?');
+    params.push(flags.hidden ? 1 : 0);
+  }
+  if (sets.length === 0) return;
+  sets.push('updated_at = ?');
+  params.push(Date.now(), id);
+  await getDb().runAsync(`UPDATE folders SET ${sets.join(', ')} WHERE id = ?`, params);
 };
 
 /** Re-parents a folder; throws on a move that would create a cycle. */

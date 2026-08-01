@@ -83,12 +83,13 @@ export const sizeRangeForBucket = (
 /** Maps UI filters + view context onto the store query. */
 export const filtersToQuery = (
   f: LibraryFilters,
-  base: { q?: string; folderId?: string | 'root'; trashed?: boolean },
+  base: { q?: string; folderId?: string | 'root'; trashed?: boolean; includeHidden?: boolean },
   now: number = Date.now()
 ): LibraryQuery => ({
   q: base.q,
   folderId: base.folderId,
   trashed: base.trashed ?? false,
+  ...(base.includeHidden ? { includeHidden: true } : {}),
   tagIds: f.tagIds.length > 0 ? f.tagIds : undefined,
   types: f.types.length > 0 ? f.types : undefined,
   dateFrom: dateFromForPreset(f.datePreset, now),

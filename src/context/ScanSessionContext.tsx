@@ -18,6 +18,7 @@ import {
   defaultEnhancement,
   isNeutralEnhancement,
 } from '@/lib/scanner/filters';
+import { captureJpegQuality, getPreferences } from '@/lib/preferences';
 import { reconcileSnapshot, takeSnapshot, type PagesSnapshot } from '@/lib/scanner/pagesHistory';
 import { DocSize, Quad, classifyDocSize } from '@/lib/scanner/quad';
 
@@ -434,7 +435,10 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
       try {
         const ctx = ImageManipulator.manipulate(uri);
         const rendered = await ctx.renderAsync();
-        const saved = await rendered.saveAsync({ format: SaveFormat.JPEG, compress: 0.92 });
+        const saved = await rendered.saveAsync({
+          format: SaveFormat.JPEG,
+          compress: captureJpegQuality(getPreferences().cameraQuality),
+        });
         finalUri = saved.uri;
         width = saved.width;
         height = saved.height;
@@ -465,7 +469,13 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
       // Every page starts on the one-tap Auto filter when on-device filtering
       // exists; in Expo Go (no Skia) enhancement stays undefined and the
       // original pipeline is untouched.
-      const enhancement = skiaAvailable ? defaultEnhancement() : undefined;
+      // Preferences pick the starting filter (Phase 8): auto-enhance off
+      // means 'original', which isNeutralEnhancement short-circuits — no
+      // bake, no second upload.
+      const prefs = getPreferences();
+      const enhancement = skiaAvailable
+        ? { ...defaultEnhancement(), filter: prefs.autoEnhance ? prefs.defaultFilter : ('original' as const) }
+        : undefined;
 
       const page: ScanPage = {
         id,

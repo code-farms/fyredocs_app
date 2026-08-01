@@ -18,6 +18,7 @@ import { useAuth } from '@/auth/authContext';
 import { useActiveOrg } from '@/context/ActiveOrgContext';
 import { linkServerDocument, saveScanToLibrary } from '@/lib/library/importers';
 import { setDocumentText } from '@/lib/library/store';
+import { getPreferences } from '@/lib/preferences';
 import { skiaAvailable } from '@/lib/scanner/enhanceEngine';
 import { FILTER_LABELS, isNeutralEnhancement } from '@/lib/scanner/filters';
 import { DOC_SIZE_LABELS, DocSize, fullImageQuad, insetQuad, mirrorQuadH } from '@/lib/scanner/quad';
@@ -49,7 +50,7 @@ export default function ReviewScreen() {
   const [margin, setMargin] = useState<'none' | 'small' | 'normal' | 'large'>('none');
   const [enhance, setEnhance] = useState<Enhance>('none');
   const [ocr, setOcr] = useState(false);
-  const [language, setLanguage] = useState('eng');
+  const [language, setLanguage] = useState<string>(() => getPreferences().ocrLanguage);
   const [docName, setDocName] = useState(() => `Scan ${format(new Date(), 'MMM d')}`);
   const [phase, setPhase] = useState<'review' | 'processing' | 'complete'>('review');
   const [downloading, setDownloading] = useState(false);

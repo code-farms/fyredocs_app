@@ -1,5 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { usePreferences } from '@/context/PreferencesContext';
+
 import {
   ApiNotification,
   listNotifications,
@@ -21,8 +23,16 @@ import {
  * radio; it is deliberately tighter than the web app's fallback interval, which
  * only exists behind a working stream.
  */
-export const useNotifications = (enabled = true) =>
-  useQuery({ queryKey: ['notifications'], queryFn: listNotifications, refetchInterval: 15000, enabled });
+export const useNotifications = (enabled = true) => {
+  // Preference kill-switch (Phase 8): off = no polling AND no fetch at all.
+  const { prefs } = usePreferences();
+  return useQuery({
+    queryKey: ['notifications'],
+    queryFn: listNotifications,
+    refetchInterval: 15000,
+    enabled: enabled && prefs.notificationsEnabled,
+  });
+};
 
 export const useNotificationMutations = () => {
   const qc = useQueryClient();
