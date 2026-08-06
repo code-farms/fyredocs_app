@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/auth/authContext';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { backupDue, getLastBackupAt, runBackup } from '@/lib/backup';
+import { isFlagEnabled } from '@/lib/flags';
 import { getPreferences } from '@/lib/preferences';
 import { toast } from '@/lib/toast';
 
@@ -32,6 +33,7 @@ export const useAutoBackup = (): void => {
 
     const maybeRun = async () => {
       if (runningRef.current) return;
+      if (!isFlagEnabled('cloudBackup')) return; // fleet kill switch (Phase 10)
       const prefs = getPreferences();
       if (prefs.backupFrequency === 'off') return;
       if (!backupDue(prefs.backupFrequency, await getLastBackupAt())) return;

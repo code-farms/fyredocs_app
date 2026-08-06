@@ -17,6 +17,7 @@ import { downloadToCache } from '@/lib/download';
 import { toAbsoluteUri } from '@/lib/library/files';
 import { linkServerDocument, saveJobResultToLibrary } from '@/lib/library/importers';
 import { setPageCount } from '@/lib/library/store';
+import { isFlagEnabled } from '@/lib/flags';
 import {
   closePdf,
   openPdf,
@@ -149,7 +150,8 @@ export default function AnnotateIndexScreen() {
       // On-device first (Phase 9): offline, no page caps, no network. Locked
       // PDFs stop here with an unlock hint; any other failure falls back to
       // the backend pdf-to-image path, which is also the pre-rebuild path.
-      if (pdfRasterAvailable && (await prepareLocally(data))) return;
+      // Flag + capability (Phase 10): the flag is the no-release kill switch.
+      if (pdfRasterAvailable && isFlagEnabled('onDevicePdfRenderer') && (await prepareLocally(data))) return;
 
       const picked: PickedFile = {
         uri: toAbsoluteUri(data.filePath),

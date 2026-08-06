@@ -37,6 +37,7 @@ import { AuthProvider, useAuth } from '@/auth/authContext';
 import { ActiveOrgProvider } from '@/context/ActiveOrgContext';
 import { PreferencesProvider } from '@/context/PreferencesContext';
 import { useAutoBackup } from '@/hooks/useAutoBackup';
+import { loadFlags, refreshRemoteFlags } from '@/lib/flags';
 import { AppLockGate } from '@/auth/AppLock';
 import { ThemeProvider } from '@/theme/ThemeContext';
 import { AnimatedSplash } from '@/components/AnimatedSplash';
@@ -60,6 +61,15 @@ function RootNavigator() {
   const router = useRouter();
   // Foreground auto-backup (Phase 9) — no-op for guests / when off.
   useAutoBackup();
+
+  // Feature flags (Phase 10): hydrate the cache, then refresh from the
+  // gateway — both fail-open, deferred a tick off the first render.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void loadFlags().then(() => refreshRemoteFlags());
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
 
   useEffect(() => {
     if (isLoading) return;

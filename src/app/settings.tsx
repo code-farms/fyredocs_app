@@ -20,7 +20,9 @@ import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Card } from '@/components/ui/Card';
 import { Segmented } from '@/components/ui/Segmented';
 import { Text } from '@/components/ui/Typography';
+import { isFlagEnabled } from '@/lib/flags';
 import { AppLockRow } from '@/components/settings/AppLockRow';
+import { DevFlagsSheet } from '@/components/settings/DevFlagsSheet';
 import { PinSetupSheet } from '@/components/settings/PinSetupSheet';
 import { SettingsRow, SettingsSection, SettingsSwitchRow } from '@/components/settings/SettingsRow';
 import { ThemeRow } from '@/components/settings/ThemeRow';
@@ -162,6 +164,9 @@ export default function SettingsScreen() {
   const { isAuthenticated } = useAuth();
   const colors = useColors();
   const [filterPickerOpen, setFilterPickerOpen] = useState(false);
+  const [versionTaps, setVersionTaps] = useState(0);
+  const [devFlagsOpen, setDevFlagsOpen] = useState(false);
+  const devRowVisible = versionTaps >= 5;
 
   return (
     <ScrollView className="flex-1 bg-background" contentContainerClassName="px-4 pb-12 pt-4">
@@ -299,6 +304,10 @@ export default function SettingsScreen() {
 
       <SettingsSection title="Backup">
         <Card className="py-0">
+          {!isFlagEnabled('cloudBackup') ? (
+            <SettingsRow label="Backup" caption="Temporarily unavailable." last />
+          ) : (
+            <>
           <PickerBlock
             label="Backup frequency"
             caption={
@@ -315,14 +324,36 @@ export default function SettingsScreen() {
             ]}
           />
           <BackupNowRow disabled={!isAuthenticated} />
+            </>
+          )}
         </Card>
       </SettingsSection>
 
       <SettingsSection title="About">
         <Card className="py-0">
-          <SettingsRow label="Version" value={Constants.expoConfig?.version ?? '—'} last />
+          {/* 5 taps on Version reveal the dev-flags row (session-only). */}
+          <SettingsRow
+            label="Version"
+            value={Constants.expoConfig?.version ?? '—'}
+            last={!devRowVisible}
+            onPress={() => setVersionTaps((t) => t + 1)}
+          />
+          {devRowVisible ? (
+            <SettingsRow
+              label="Developer flags"
+              caption="Device-local feature-flag overrides."
+              onPress={() => {
+                void requireUnlock('Verify to change developer flags.').then((ok) => {
+                  if (ok) setDevFlagsOpen(true);
+                });
+              }}
+              last
+            />
+          ) : null}
         </Card>
       </SettingsSection>
+
+      {devFlagsOpen ? <DevFlagsSheet visible onClose={() => setDevFlagsOpen(false)} /> : null}
 
       {filterPickerOpen ? (
         <BottomSheet visible onClose={() => setFilterPickerOpen(false)} title="Default filter">

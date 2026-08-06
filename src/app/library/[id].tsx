@@ -19,6 +19,7 @@ import {
 import { useAuth } from '@/auth/authContext';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { backupDocument } from '@/lib/backup';
+import { isFlagEnabled } from '@/lib/flags';
 
 import {
   useDocumentTagIds,
@@ -195,7 +196,7 @@ export default function LibraryDocumentScreen() {
       : []),
     ...(mailAvailable ? [{ label: 'Email', icon: Mail, onPress: () => void onEmail() }] : []),
     ...(printAvailable ? [{ label: 'Print', icon: Printer, onPress: () => void onPrint() }] : []),
-    ...(isAuthenticated
+    ...(isAuthenticated && isFlagEnabled('cloudBackup')
       ? [
           {
             label: document.syncedAt ? 'Back up again' : 'Back up to cloud',
@@ -204,7 +205,9 @@ export default function LibraryDocumentScreen() {
           },
         ]
       : []),
-    { label: 'Get share link (QR)', icon: Link2, onPress: () => setShareLinkOpen(true) },
+    ...(isFlagEnabled('shareLinks')
+      ? [{ label: 'Get share link (QR)', icon: Link2, onPress: () => setShareLinkOpen(true) }]
+      : []),
   ];
 
   const onBackup = async () => {

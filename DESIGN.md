@@ -78,6 +78,27 @@ including the camera HUD. Font scaling stays on (`maxFontSizeMultiplier`
 - **IconButton** — every icon-only pressable; the required `label` prop is
   the accessibility label.
 
+## Feature flags vs capability detection
+
+Two mechanisms exist; never add a third.
+
+- **Capability flags** (`skiaAvailable`, `printAvailable`, `clipboardAvailable`,
+  `mailAvailable`, `secureRandomAvailable`, `pdfRasterAvailable`) answer
+  "does this RUNTIME have the native module" — defensive `require` at module
+  scope, false until the dev client is rebuilt with the dependency.
+- **Feature flags** (`src/lib/flags.ts`) answer "should this user see this
+  YET" — precedence: code defaults (all `true`) < remote (`GET
+  /api/config/flags`, gateway env, cached, fail-open) < device-local dev
+  overrides (Settings → tap Version ×5 → Developer flags, unlock-gated).
+
+A gated feature checks BOTH: `capabilityAvailable && isFlagEnabled(name)`.
+Flags turn shipped features OFF in an emergency (no app-store release) —
+a `false` default would dark-launch, so defaults are always `true`.
+
+Entitlement honesty: `isEntitled()` reads the `premiumFeatures` flag. There
+is NO billing integration and no plan gate — never render a paywall around
+it, and say so in any UI copy that references premium.
+
 ## Accessibility baseline
 
 - Icon-only controls: use `IconButton`, or set `accessibilityRole="button"` +

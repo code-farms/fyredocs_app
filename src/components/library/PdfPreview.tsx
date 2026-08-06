@@ -3,6 +3,7 @@ import { Image, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { FileText, Lock } from 'lucide-react-native';
 
+import { isFlagEnabled } from '@/lib/flags';
 import { setPageCount, setThumbnail } from '@/lib/library/store';
 import { toAbsoluteUri, writeBase64File } from '@/lib/library/files';
 import type { LocalDocument } from '@/lib/library/types';
@@ -88,7 +89,8 @@ export const PdfPreview = ({ doc }: { doc: LocalDocument }) => {
           setState({ kind: 'image', uri: toAbsoluteUri(doc.filePath) });
           return;
         }
-        if (doc.fileType !== 'pdf' || !pdfRasterAvailable) {
+        // Flag + capability (Phase 10): the flag is the renderer kill switch.
+        if (doc.fileType !== 'pdf' || !pdfRasterAvailable || !isFlagEnabled('onDevicePdfRenderer')) {
           setState({ kind: 'placeholder' });
           return;
         }
