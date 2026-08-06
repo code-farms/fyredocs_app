@@ -36,6 +36,7 @@ import { queryClient } from '@/lib/queryClient';
 import { AuthProvider, useAuth } from '@/auth/authContext';
 import { ActiveOrgProvider } from '@/context/ActiveOrgContext';
 import { PreferencesProvider } from '@/context/PreferencesContext';
+import { useAutoBackup } from '@/hooks/useAutoBackup';
 import { AppLockGate } from '@/auth/AppLock';
 import { ThemeProvider } from '@/theme/ThemeContext';
 import { AnimatedSplash } from '@/components/AnimatedSplash';
@@ -57,6 +58,8 @@ function RootNavigator() {
   const { isAuthenticated, isLoading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
+  // Foreground auto-backup (Phase 9) — no-op for guests / when off.
+  useAutoBackup();
 
   useEffect(() => {
     if (isLoading) return;

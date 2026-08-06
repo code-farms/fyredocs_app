@@ -132,6 +132,20 @@ export const buildListDocuments = (query: LibraryQuery): BuiltQuery => {
   return { sql, params };
 };
 
+/**
+ * Documents pending cloud backup (Phase 9): live, never-synced or touched
+ * since the last sync. Hidden subtrees are NOT excluded — backup is the
+ * user's own account, and skipping hidden docs would silently strand them
+ * with no cloud copy. Oldest-first so repeated capped runs make progress.
+ */
+export const buildPendingBackup = (limit: number): BuiltQuery => ({
+  sql:
+    'SELECT * FROM documents WHERE trashed_at IS NULL ' +
+    'AND (synced_at IS NULL OR updated_at > synced_at) ' +
+    'ORDER BY updated_at ASC LIMIT ?',
+  params: [limit],
+});
+
 /** Recent documents: opened-or-created, newest first. */
 export const buildRecentDocuments = (limit: number): BuiltQuery => ({
   sql:

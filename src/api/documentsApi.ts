@@ -79,24 +79,28 @@ export const getDocument = (id: string, orgId?: string): Promise<ApiDocument> =>
 /**
  * Download URL for a document's bytes, or null when it has none.
  *
- * There is no per-document download endpoint — job-materialized documents
- * carry `metadata: {jobId, toolType}` and their bytes come from the job's
- * download route, exactly as the web app does (LibraryDocumentCard's
- * downloadUrlFor). Documents without that metadata (or whose job output has
- * been cleaned up) are not downloadable; callers must hide the action rather
- * than render a dead button.
+ * Two byte sources exist (Phase 9): job-materialized documents carry
+ * `metadata: {jobId, toolType}` and download via the job route (kept first —
+ * it works for the web app's rows and needs no document-service storage);
+ * backup documents (`metadata.backedUpAt`, storagePath server-side) download
+ * via the per-document endpoint, which 404s for rows with no stored bytes.
+ * Rows with neither shape are not downloadable; callers hide the action.
  */
-export const documentDownloadUrl = (doc: Pick<ApiDocument, 'metadata'>): string | null => {
+export const documentDownloadUrl = (doc: Pick<ApiDocument, 'metadata' | 'id'>): string | null => {
   const meta = doc.metadata ?? {};
   const jobId = typeof meta.jobId === 'string' ? meta.jobId : undefined;
-  if (!jobId) return null;
-  // History-import docs store the frontend toolId; server-finalized docs
-  // store the backend toolType (e.g. "merge-pdf") — map it to a toolId.
-  let toolId: ToolId | undefined;
-  if (typeof meta.toolId === 'string') toolId = meta.toolId as ToolId;
-  else if (typeof meta.toolType === 'string') toolId = getToolIdByApiName(meta.toolType);
-  if (!toolId) return null;
-  return buildApiUrl(buildDownloadPath(toolId, jobId));
+  if (jobId) {
+    // History-import docs store the frontend toolId; server-finalized docs
+    // store the backend toolType (e.g. "merge-pdf") — map it to a toolId.
+    let toolId: ToolId | undefined;
+    if (typeof meta.toolId === 'string') toolId = meta.toolId as ToolId;
+    else if (typeof meta.toolType === 'string') toolId = getToolIdByApiName(meta.toolType);
+    if (toolId) return buildApiUrl(buildDownloadPath(toolId, jobId));
+  }
+  if (typeof meta.backedUpAt === 'string') {
+    return buildApiUrl(`/api/documents/${doc.id}/download`);
+  }
+  return null;
 };
 
 /** Pure matcher — the retry loop below and its tests share it. */

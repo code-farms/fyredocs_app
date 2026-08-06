@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
+import * as DocumentPicker from 'expo-document-picker';
 import {
   Archive,
   ChevronLeft,
@@ -41,6 +43,7 @@ import { FolderRow } from '@/components/library/FolderRow';
 import { FolderPickerSheet } from '@/components/library/FolderPickerSheet';
 import { SortFilterSheet } from '@/components/library/SortFilterSheet';
 import { hasAppCredential, requireUnlock } from '@/components/settings/UnlockHost';
+import { importPickedFiles } from '@/lib/library/importers';
 import { TagsEditorSheet } from '@/components/library/TagsEditorSheet';
 import {
   DEFAULT_FILTERS,
@@ -139,6 +142,7 @@ export default function FilesScreen() {
   const localFolders = useLocalFolders();
   const localTags = useLocalTags();
   const libMut = useLibraryMutations();
+  const queryClient = useQueryClient();
 
   const localTrash = useLocalLibrary({ trashed: true }, view === 'trash' && trashScope === 'device');
 
@@ -217,6 +221,36 @@ export default function FilesScreen() {
         libMut.trash.mutate(doc.id, { onSuccess: () => toast.success('Moved to trash') }),
     },
   ];
+
+  // Import via the system picker (Phase 9): browses every installed file
+  // provider — iCloud Drive, Google Drive, Dropbox, OneDrive, Box.
+  const onImport = async () => {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: '*/*',
+        multiple: true,
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled || result.assets.length === 0) return;
+      const created = await importPickedFiles(
+        result.assets.map((a) => ({
+          uri: a.uri,
+          name: a.name ?? 'file',
+          size: a.size ?? 0,
+          mimeType: a.mimeType,
+        }))
+      );
+      void queryClient.invalidateQueries({ queryKey: ['library'] });
+      if (created.length === 0) {
+        toast.error("Couldn't import those files.");
+      } else {
+        toast.success(`Imported ${created.length} file${created.length === 1 ? '' : 's'}`);
+        setView('device');
+      }
+    } catch {
+      toast.error("Couldn't open the file picker.");
+    }
+  };
 
   // Opening (or managing) a locked folder demands the app credential first.
   const openFolder = (folder: LocalFolder) => {
@@ -649,13 +683,22 @@ export default function FilesScreen() {
         <PageHeader
           title="My files"
           right={
-            <IconButton
-              icon={Share2}
-              label="Exports"
-              variant="outline"
-              color={colors.primary}
-              onPress={() => router.push('/exports')}
-            />
+            <View className="flex-row gap-2">
+              <IconButton
+                icon={FolderInput}
+                label="Import files"
+                variant="outline"
+                color={colors.primary}
+                onPress={() => void onImport()}
+              />
+              <IconButton
+                icon={Share2}
+                label="Exports"
+                variant="outline"
+                color={colors.primary}
+                onPress={() => router.push('/exports')}
+              />
+            </View>
           }
           className="mb-3"
         />

@@ -10,7 +10,7 @@
 import { findDocumentByJob, updateDocument as updateServerDocument, type ApiDocument } from '@/api/documentsApi';
 import type { JobResult } from '@/types';
 
-import { docRelPath, downloadToLibrary, writeTextFile } from './files';
+import { copyIntoLibrary, docRelPath, downloadToLibrary, writeTextFile } from './files';
 import { fileKindFromName, newId, stripExtension } from './ids';
 import * as store from './store';
 import type { DocumentSource, LocalDocument } from './types';
@@ -69,6 +69,41 @@ export const saveTextToLibrary = async (docName: string, text: string): Promise<
     filePath: relPath,
     source: 'tool',
   });
+};
+
+/**
+ * Imports picked files into the library (Phase 9 — the system document
+ * picker browses every installed file provider: iCloud Drive, Google Drive,
+ * Dropbox, OneDrive, Box). Bytes copy in before rows insert, per the store's
+ * write ordering; per-file failures are skipped so one bad pick doesn't
+ * strand the rest. Returns the created documents.
+ */
+export const importPickedFiles = async (
+  files: { uri: string; name: string; size: number; mimeType?: string }[]
+): Promise<LocalDocument[]> => {
+  const created: LocalDocument[] = [];
+  for (const file of files) {
+    try {
+      const id = newId();
+      const { fileType, mimeType } = fileKindFromName(file.name);
+      const relPath = docRelPath(id, fileType);
+      const size = await copyIntoLibrary(file.uri, relPath);
+      created.push(
+        await store.createDocument({
+          id,
+          name: stripExtension(file.name) || 'Imported file',
+          fileType,
+          mimeType: file.mimeType ?? mimeType,
+          fileSize: size || file.size,
+          filePath: relPath,
+          source: 'import',
+        })
+      );
+    } catch {
+      // Skip this file; the caller reports the aggregate.
+    }
+  }
+  return created;
 };
 
 /**

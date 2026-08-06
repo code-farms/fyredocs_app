@@ -91,6 +91,11 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE folders ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;
   ALTER TABLE folders ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
   `,
+  // v3 → v4: backup bookkeeping (Phase 9). synced_at is when this document
+  // last reached the cloud; NULL or < updated_at marks it pending backup.
+  `
+  ALTER TABLE documents ADD COLUMN synced_at INTEGER;
+  `,
 ];
 
 export const LATEST_VERSION = MIGRATIONS.length;

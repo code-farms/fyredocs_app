@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
+  CloudUpload,
   FileText,
   Image as ImageIcon,
   Link2,
@@ -14,6 +16,10 @@ import {
   Share2,
   Star,
 } from 'lucide-react-native';
+
+import { useAuth } from '@/auth/authContext';
+import { useFileUpload } from '@/hooks/useFileUpload';
+import { backupDocument } from '@/lib/backup';
 
 import {
   useDocumentTagIds,
@@ -87,6 +93,9 @@ export default function LibraryDocumentScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const colors = useColors();
+  const queryClient = useQueryClient();
+  const { isAuthenticated } = useAuth();
+  const upload = useFileUpload();
 
   const doc = useLocalDocument(id ?? '');
   const tagIds = useDocumentTagIds(id ?? '');
@@ -186,8 +195,29 @@ export default function LibraryDocumentScreen() {
       : []),
     ...(mailAvailable ? [{ label: 'Email', icon: Mail, onPress: () => void onEmail() }] : []),
     ...(printAvailable ? [{ label: 'Print', icon: Printer, onPress: () => void onPrint() }] : []),
+    ...(isAuthenticated
+      ? [
+          {
+            label: document.syncedAt ? 'Back up again' : 'Back up to cloud',
+            icon: CloudUpload,
+            onPress: () => void onBackup(),
+          },
+        ]
+      : []),
     { label: 'Get share link (QR)', icon: Link2, onPress: () => setShareLinkOpen(true) },
   ];
+
+  const onBackup = async () => {
+    try {
+      toast.info('Backing up…');
+      await backupDocument(document, upload.uploadAll);
+      void queryClient.invalidateQueries({ queryKey: ['library'] });
+      void queryClient.invalidateQueries({ queryKey: ['documents'] });
+      toast.success('Backed up to cloud');
+    } catch {
+      toast.error("Couldn't back up — check your connection.");
+    }
+  };
 
   const onTrash = () => {
     // No confirm: restorable from Files › Trash for 30 days.
@@ -291,6 +321,10 @@ export default function LibraryDocumentScreen() {
           value={document.lastOpenedAt ? formatRelative(new Date(document.lastOpenedAt)) : '—'}
         />
         <MetaRow label="Folder" value={path.length > 0 ? path.join(' / ') : 'None'} />
+        <MetaRow
+          label="Cloud"
+          value={document.syncedAt ? `Backed up ${formatRelative(new Date(document.syncedAt))}` : 'Not backed up'}
+        />
         <MetaRow label="Type" value={document.fileType.toUpperCase()} last />
       </Card>
 

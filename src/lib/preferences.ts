@@ -29,8 +29,9 @@ export interface Preferences {
   notificationsEnabled: boolean;
   /** Zero-fill file bytes before deletion (logical overwrite; see files.ts). */
   secureDelete: boolean;
-  /** Placeholder until Phase 9 (cloud sync) gives it meaning. */
-  backupFrequency: 'off';
+  /** Auto-backup cadence (Phase 9). Foreground-only: runs on app open when
+   *  due — there is no background execution on this runtime. */
+  backupFrequency: 'off' | 'daily' | 'weekly';
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -48,6 +49,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
 
 /** Merges a stored (possibly older/partial/corrupt) blob over the defaults —
  *  unknown keys dropped, missing keys defaulted, wrong-typed values reset. */
+const BACKUP_FREQUENCIES = new Set(['off', 'daily', 'weekly']);
+
 export const mergePreferences = (raw: unknown): Preferences => {
   if (typeof raw !== 'object' || raw === null) return { ...DEFAULT_PREFERENCES };
   const input = raw as Record<string, unknown>;
@@ -57,6 +60,11 @@ export const mergePreferences = (raw: unknown): Preferences => {
     if (typeof candidate === typeof DEFAULT_PREFERENCES[key]) {
       out[key] = candidate;
     }
+  }
+  // The type check alone would admit any string here (e.g. from a newer
+  // build's value on a downgraded install) — enum keys re-validate.
+  if (!BACKUP_FREQUENCIES.has(out.backupFrequency as string)) {
+    out.backupFrequency = DEFAULT_PREFERENCES.backupFrequency;
   }
   return out as unknown as Preferences;
 };

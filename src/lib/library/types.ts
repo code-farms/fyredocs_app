@@ -38,6 +38,9 @@ export interface LocalDocument {
   /** Set = soft-deleted (local Trash, 30-day retention); null = live. */
   trashedAt: number | null;
   lastOpenedAt: number | null;
+  /** When this document last reached the cloud (Phase 9); null or older
+   *  than updatedAt = pending backup. */
+  syncedAt: number | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -132,6 +135,7 @@ export interface DocumentRow {
   archived: number;
   trashed_at: number | null;
   last_opened_at: number | null;
+  synced_at: number | null;
   created_at: number;
   updated_at: number;
 }
@@ -155,6 +159,7 @@ export const rowToDocument = (r: DocumentRow): LocalDocument => ({
   archived: r.archived === 1,
   trashedAt: r.trashed_at,
   lastOpenedAt: r.last_opened_at,
+  syncedAt: r.synced_at ?? null,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });

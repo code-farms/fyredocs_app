@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import Constants from 'expo-constants';
+import { useQueryClient } from '@tanstack/react-query';
 import { Bell, KeyRound, Trash2 } from 'lucide-react-native';
+
+import { useFileUpload } from '@/hooks/useFileUpload';
+import { getLastBackupAt, runBackup } from '@/lib/backup';
+import { formatRelative } from '@/lib/format';
 
 import { usePreferences } from '@/context/PreferencesContext';
 import { useAuth } from '@/auth/authContext';
@@ -104,6 +109,51 @@ const PinRow = () => {
         />
       ) : null}
     </>
+  );
+};
+
+/** Manual "Back up now" with inline progress + result (Phase 9). */
+const BackupNowRow = ({ disabled }: { disabled: boolean }) => {
+  const upload = useFileUpload();
+  const queryClient = useQueryClient();
+  const [running, setRunning] = useState(false);
+  const [statusLine, setStatusLine] = useState('');
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void getLastBackupAt().then((at) => {
+        if (at > 0) setStatusLine(`Last backup ${formatRelative(new Date(at))}`);
+      });
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
+
+  const run = async () => {
+    setRunning(true);
+    try {
+      const summary = await runBackup(upload.uploadAll, (done, total) =>
+        setStatusLine(total > 0 ? `Backing up ${Math.min(done + 1, total)} of ${total}…` : 'Checking…')
+      );
+      void queryClient.invalidateQueries({ queryKey: ['documents'] });
+      setStatusLine(
+        summary.backedUp + summary.failed === 0
+          ? 'Everything is already backed up'
+          : `${summary.backedUp} backed up${summary.failed ? ` · ${summary.failed} failed` : ''}${summary.remaining ? ` · ${summary.remaining} remaining` : ''}`
+      );
+    } catch {
+      setStatusLine("Backup couldn't run — check your connection.");
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <SettingsRow
+      label={running ? 'Backing up…' : 'Back up now'}
+      caption={statusLine || undefined}
+      onPress={disabled || running ? undefined : () => void run()}
+      last
+    />
   );
 };
 
@@ -249,12 +299,22 @@ export default function SettingsScreen() {
 
       <SettingsSection title="Backup">
         <Card className="py-0">
-          <SettingsRow
+          <PickerBlock
             label="Backup frequency"
-            caption="Activates with cloud sync (coming soon)."
-            value="Off"
-            last
+            caption={
+              isAuthenticated
+                ? 'Backs up new and changed documents when you open the app. No background uploads.'
+                : 'Sign in to back up your library to the cloud.'
+            }
+            value={prefs.backupFrequency}
+            onChange={(v) => setPref('backupFrequency', v)}
+            options={[
+              { label: 'Off', value: 'off' },
+              { label: 'Daily', value: 'daily' },
+              { label: 'Weekly', value: 'weekly' },
+            ]}
           />
+          <BackupNowRow disabled={!isAuthenticated} />
         </Card>
       </SettingsSection>
 

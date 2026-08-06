@@ -9,6 +9,7 @@ import { duplicateName, fileKindFromName, newId, stripExtension } from '../ids';
 import {
   buildFolderSubtree,
   buildListDocuments,
+  buildPendingBackup,
   buildRecentDocuments,
   buildTextSearch,
   buildUpdateDocument,
@@ -121,6 +122,21 @@ describe('buildListDocuments', () => {
     const { sql, params } = buildListDocuments({ limit: 20, offset: 40 });
     expect(sql).toMatch(/LIMIT \? OFFSET \?$/);
     expect(params.slice(-2)).toEqual([20, 40]);
+  });
+});
+
+describe('buildPendingBackup (Phase 9)', () => {
+  it('selects live never-synced-or-dirty docs, oldest first, INCLUDING hidden', () => {
+    const { sql, params } = buildPendingBackup(25);
+    expect(sql).toBe(
+      'SELECT * FROM documents WHERE trashed_at IS NULL ' +
+        'AND (synced_at IS NULL OR updated_at > synced_at) ' +
+        'ORDER BY updated_at ASC LIMIT ?'
+    );
+    // Deliberately no hidden-subtree exclusion: backup must not strand
+    // hidden documents without a cloud copy.
+    expect(sql).not.toContain('hidden_tree');
+    expect(params).toEqual([25]);
   });
 });
 
@@ -241,6 +257,7 @@ describe('rowToDocument', () => {
       archived: 0,
       trashed_at: null,
       last_opened_at: 99,
+      synced_at: null,
       created_at: 1,
       updated_at: 2,
     };
@@ -271,6 +288,10 @@ describe('schema', () => {
     expect(ddl).toContain("source IN ('scan','import','cloud-download','tool')");
     expect(ddl).toContain('ON DELETE SET NULL');
     expect(ddl).toContain('idx_documents_name');
+  });
+
+  it('migration 4 adds backup bookkeeping', () => {
+    expect(MIGRATIONS[3]).toContain('ALTER TABLE documents ADD COLUMN synced_at INTEGER');
   });
 
   it('migration 3 adds folder security flags', () => {

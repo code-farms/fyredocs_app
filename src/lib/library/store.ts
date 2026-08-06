@@ -21,6 +21,7 @@ import { getPreferences } from '@/lib/preferences';
 import {
   buildFolderSubtree,
   buildListDocuments,
+  buildPendingBackup,
   buildRecentDocuments,
   buildTextSearch,
   hiddenExclusion,
@@ -132,6 +133,21 @@ export const replaceDocumentBytes = async (
 export const updateServerLink = async (id: string, serverId: string): Promise<void> => {
   await ready();
   await getDb().runAsync('UPDATE documents SET server_id = ? WHERE id = ?', [serverId, id]);
+};
+
+/** Marks a document as backed up (Phase 9). Deliberately does NOT bump
+ *  updated_at — syncing must not churn the date sort or re-dirty the row. */
+export const markSynced = async (id: string): Promise<void> => {
+  await ready();
+  await getDb().runAsync('UPDATE documents SET synced_at = ? WHERE id = ?', [Date.now(), id]);
+};
+
+/** Live documents awaiting backup, oldest first. */
+export const listPendingBackup = async (limit = 25): Promise<LocalDocument[]> => {
+  await ready();
+  const { sql, params } = buildPendingBackup(limit);
+  const rows = await getDb().getAllAsync<DocumentRow>(sql, params);
+  return rows.map(rowToDocument);
 };
 
 export const findByServerId = async (serverId: string): Promise<LocalDocument | null> => {
