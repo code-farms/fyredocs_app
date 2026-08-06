@@ -16,6 +16,15 @@ import { unzipPageImages } from '@/lib/annotate/zip';
 import { downloadToCache } from '@/lib/download';
 import { toAbsoluteUri } from '@/lib/library/files';
 import { linkServerDocument, saveJobResultToLibrary } from '@/lib/library/importers';
+import { setPageCount } from '@/lib/library/store';
+import {
+  closePdf,
+  openPdf,
+  pdfRasterAvailable,
+  PdfRasterError,
+  renderPdfPage,
+} from '@/lib/pdf/raster';
+import { Button } from '@/components/ui/Button';
 import { confirm } from '@/components/ui/ConfirmSheet';
 import { toast } from '@/lib/toast';
 import { useColors, withAlpha } from '@/theme/colors';
@@ -48,6 +57,8 @@ export default function AnnotateIndexScreen() {
   const doc = useLocalDocument(docId ?? '');
   const [phase, setPhase] = useState<Phase>('loading');
   const [errorMsg, setErrorMsg] = useState('');
+  const [lockedPdf, setLockedPdf] = useState(false);
+  const [localPct, setLocalPct] = useState(0);
   const startedRef = useRef(false);
 
   const renderUpload = useFileUpload();
@@ -134,13 +145,18 @@ export default function AnnotateIndexScreen() {
       return;
     }
     setPhase('rendering');
-    const picked: PickedFile = {
-      uri: toAbsoluteUri(data.filePath),
-      name: `${data.name}.pdf`,
-      size: data.fileSize,
-      mimeType: data.mimeType ?? 'application/pdf',
-    };
     void (async () => {
+      // On-device first (Phase 9): offline, no page caps, no network. Locked
+      // PDFs stop here with an unlock hint; any other failure falls back to
+      // the backend pdf-to-image path, which is also the pre-rebuild path.
+      if (pdfRasterAvailable && (await prepareLocally(data))) return;
+
+      const picked: PickedFile = {
+        uri: toAbsoluteUri(data.filePath),
+        name: `${data.name}.pdf`,
+        size: data.fileSize,
+        mimeType: data.mimeType ?? 'application/pdf',
+      };
       try {
         const ids = await renderUpload.uploadAll([picked]);
         renderJob.createJob('pdf-to-image', ids, { format: 'png', dpi: RENDER_DPI });
@@ -149,6 +165,35 @@ export default function AnnotateIndexScreen() {
         setPhase('error');
       }
     })();
+  };
+
+  /** Renders every page on-device. True = handled (ready, or a terminal
+   *  locked error); false = caller should fall back to the backend path. */
+  const prepareLocally = async (data: NonNullable<typeof doc.data>): Promise<boolean> => {
+    const abs = toAbsoluteUri(data.filePath);
+    try {
+      const { pageCount } = await openPdf(abs);
+      const uris: string[] = [];
+      for (let i = 0; i < pageCount; i += 1) {
+        setLocalPct(Math.round((i / Math.max(1, pageCount)) * 100));
+        const page = await renderPdfPage(abs, i);
+        uris.push(page.uri);
+      }
+      await closePdf(abs);
+      if (data.pageCount == null) void setPageCount(data.id, pageCount);
+      session.setPageUris(uris);
+      setPhase('ready');
+      return true;
+    } catch (e) {
+      await closePdf(abs);
+      if (e instanceof PdfRasterError && e.cause2 === 'locked') {
+        setLockedPdf(true);
+        setErrorMsg('This PDF is password-protected. Remove the password first, then annotate it.');
+        setPhase('error');
+        return true;
+      }
+      return false;
+    }
   };
 
   // Deferred a tick per the set-state-in-effect rule (tool-screen precedent).
@@ -204,6 +249,17 @@ export default function AnnotateIndexScreen() {
     return (
       <View className="flex-1 bg-background">
         <ErrorState title="Annotation unavailable" message={errorMsg} />
+        {lockedPdf && docId ? (
+          <View className="px-8 pb-10">
+            <Button
+              title="Unlock PDF"
+              variant="outline"
+              onPress={() =>
+                router.replace({ pathname: '/tool/[toolId]', params: { toolId: 'unlock-pdf', docId } })
+              }
+            />
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -213,7 +269,7 @@ export default function AnnotateIndexScreen() {
     const saving = phase === 'saving';
     const pct = saving
       ? saveJob.job?.progress.percentage ?? saveUpload.progress
-      : renderJob.job?.progress.percentage ?? renderUpload.progress;
+      : renderJob.job?.progress.percentage ?? Math.max(renderUpload.progress, localPct);
     return (
       <View className="flex-1 items-center justify-center bg-background px-8">
         <Text className="font-medium">

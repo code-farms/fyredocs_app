@@ -5,7 +5,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
   CloudUpload,
-  FileText,
   Image as ImageIcon,
   Link2,
   Mail,
@@ -46,6 +45,7 @@ import { composeEmail, mailAvailable } from '@/lib/mailer';
 import { printAvailable, printFile } from '@/lib/printing';
 import { ActionSheet } from '@/components/ui/ActionSheet';
 import { DocumentTextPanel } from '@/components/library/DocumentTextPanel';
+import { PdfPreview } from '@/components/library/PdfPreview';
 import { DocumentTools } from '@/components/library/DocumentTools';
 import { FolderPickerSheet } from '@/components/library/FolderPickerSheet';
 import { MetaRow } from '@/components/library/MetaRow';
@@ -257,15 +257,12 @@ export default function LibraryDocumentScreen() {
         />
       </View>
       {view === 'preview' ? (
-        <Card className="items-center justify-center py-12">
-          <View className="h-24 w-24 items-center justify-center rounded-2xl bg-muted">
-            <FileText size={48} color={colors.primary} />
-          </View>
-          <Text variant="overline" tone="muted" className="mt-3">
-            {document.fileType}
-          </Text>
+        <>
+          {/* Real render when the on-device raster exists (Phase 9);
+              placeholder tile otherwise — PdfPreview degrades internally. */}
+          <PdfPreview key={document.id} doc={document} />
           {document.fileType === 'pdf' || ['jpg', 'jpeg', 'png', 'webp'].includes(document.fileType) ? (
-            <View className="mt-5 w-full max-w-xs">
+            <View className="mt-3">
               <Button
                 title="Annotate"
                 variant="outline"
@@ -276,7 +273,7 @@ export default function LibraryDocumentScreen() {
               />
             </View>
           ) : null}
-        </Card>
+        </>
       ) : (
         <DocumentTextPanel doc={document} />
       )}
@@ -325,6 +322,7 @@ export default function LibraryDocumentScreen() {
           label="Cloud"
           value={document.syncedAt ? `Backed up ${formatRelative(new Date(document.syncedAt))}` : 'Not backed up'}
         />
+        {document.pageCount ? <MetaRow label="Pages" value={String(document.pageCount)} /> : null}
         <MetaRow label="Type" value={document.fileType.toUpperCase()} last />
       </Card>
 

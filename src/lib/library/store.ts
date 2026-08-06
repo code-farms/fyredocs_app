@@ -135,6 +135,23 @@ export const updateServerLink = async (id: string, serverId: string): Promise<vo
   await getDb().runAsync('UPDATE documents SET server_id = ? WHERE id = ?', [serverId, id]);
 };
 
+// Renderer-derived metadata (on-device PDF raster). Neither bumps updated_at:
+// these are cosmetic/derived fields, and a bump would re-dirty the row for
+// backup and churn the date sort.
+
+export const setPageCount = async (id: string, pageCount: number): Promise<void> => {
+  await ready();
+  await getDb().runAsync('UPDATE documents SET page_count = ? WHERE id = ? AND page_count IS NULL', [
+    pageCount,
+    id,
+  ]);
+};
+
+export const setThumbnail = async (id: string, relPath: string): Promise<void> => {
+  await ready();
+  await getDb().runAsync('UPDATE documents SET thumbnail_path = ? WHERE id = ?', [relPath, id]);
+};
+
 /** Marks a document as backed up (Phase 9). Deliberately does NOT bump
  *  updated_at — syncing must not churn the date sort or re-dirty the row. */
 export const markSynced = async (id: string): Promise<void> => {
