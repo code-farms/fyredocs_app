@@ -3,7 +3,7 @@
     "name": "FyreDocs",
     "slug": "fyredocs_app",
     "version": "1.0.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/images/fyredocs-icon.png",
     "scheme": "fyredocsapp",
     "userInterfaceStyle": "automatic",

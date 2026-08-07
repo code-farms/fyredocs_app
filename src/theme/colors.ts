@@ -40,6 +40,11 @@ export const HUD = {
   /** QR modules: always black-on-white (pair with HUD.white) — scanners need
    *  fixed contrast polarity, so QR tiles never flip with the theme. */
   qrDark: '#000000',
+  /** Viewer backdrop behind pages in night theme — tracks the page theme
+   *  (a Skia color matrix), NOT the app scheme, so it lives here. */
+  viewerNight: '#141414',
+  /** Viewer backdrop for the sepia page theme. */
+  viewerSepia: '#efe6d1',
 } as const;
 
 export interface ThemeColors {

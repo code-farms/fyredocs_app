@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { FileText } from 'lucide-react-native';
 
 import { useRecentDocuments } from '@/hooks/useLibrary';
+import { openDocument } from '@/lib/openDocument';
 import { formatRelative } from '@/lib/format';
 import { useColors } from '@/theme/colors';
 import { Card } from '@/components/ui/Card';
@@ -46,7 +47,7 @@ export const RecentDocuments = () => {
           {documents.map((doc) => (
             <Pressable
               key={doc.id}
-              onPress={() => router.push({ pathname: '/library/[id]', params: { id: doc.id } })}
+              onPress={() => openDocument(router, doc)}
               className="w-32 rounded-2xl border border-border bg-card p-3 active:opacity-70">
               <View className="h-14 w-14 items-center justify-center rounded-xl bg-muted">
                 <FileText size={24} color={colors.primary} />

@@ -16,8 +16,13 @@
 import { Stack } from 'expo-router';
 
 import { ScanSessionProvider } from '@/context/ScanSessionContext';
+import { usePortraitLock } from '@/lib/orientation';
 
 export default function ScannerLayout() {
+  // The live-quad overlay and framing guides assume the portrait 4:3 camera
+  // grid — the whole scanner flow (incl. crop) locks portrait while mounted.
+  // No-op pre-rebuild, where app.json's old portrait lock still governs.
+  usePortraitLock();
   return (
     <ScanSessionProvider>
       <Stack screenOptions={{ headerShown: false }}>

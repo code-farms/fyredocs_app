@@ -1,0 +1,486 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { FlatList, Image, Pressable, useWindowDimensions, View, type ViewToken } from 'react-native';
+import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { ChevronLeft, Info, Settings2 } from 'lucide-react-native';
+
+import { usePreferences } from '@/context/PreferencesContext';
+import { useLibraryMutations, useLocalDocument } from '@/hooks/useLibrary';
+import { brightnessControlAvailable, restoreSystemBrightness, setBrightness } from '@/lib/brightness';
+import { isFlagEnabled } from '@/lib/flags';
+import { toAbsoluteUri } from '@/lib/library/files';
+import {
+  closePdf,
+  openPdf,
+  pdfRasterAvailable,
+  PdfRasterError,
+  probePdfSize,
+  renderPdfPage,
+} from '@/lib/pdf/raster';
+import { themeBackdrop } from '@/lib/viewerThemes';
+import { HUD, useColors, withAlpha } from '@/theme/colors';
+import { BottomSheet } from '@/components/ui/BottomSheet';
+import { Button } from '@/components/ui/Button';
+import { ErrorState } from '@/components/ui/ErrorState';
+import { IconButton } from '@/components/ui/IconButton';
+import { PromptModal } from '@/components/ui/PromptModal';
+import { Segmented } from '@/components/ui/Segmented';
+import { Text } from '@/components/ui/Typography';
+import { ViewerPage } from '@/components/viewer/ViewerPage';
+import { ZoomablePage } from '@/components/viewer/ZoomablePage';
+
+/**
+ * The reader (Phase 11): virtualized page list over Phase 9's raster module,
+ * per-page pinch/double-tap zoom, thumbnail rail, immersive chrome, and page
+ * themes (Skia color matrix). Image documents view without the module; PDFs
+ * need raster + the onDevicePdfRenderer flag, else this screen degrades to a
+ * "reader unavailable" state pointing at the detail screen.
+ */
+
+const IMAGE_TYPES = new Set(['jpg', 'jpeg', 'png', 'webp']);
+const PAGE_MAX_EDGE = 2048;
+const ZOOM_MAX_EDGE = 4096;
+const THUMB_EDGE = 240;
+/** Rendered-page LRU cap: ~12 bitmaps ≈ tens of MB of cache files, sane. */
+const RENDER_CACHE_CAP = 12;
+
+type Status = 'loading' | 'ready' | 'locked' | 'unavailable' | 'error';
+
+export default function ViewerScreen() {
+  const router = useRouter();
+  const { docId } = useLocalSearchParams<{ docId: string }>();
+  const colors = useColors();
+  const window = useWindowDimensions();
+  const { prefs, setPref } = usePreferences();
+  const doc = useLocalDocument(docId ?? '');
+  const mut = useLibraryMutations();
+
+  const [status, setStatus] = useState<Status>('loading');
+  const [pageCount, setPageCount] = useState(0);
+  /** Page height / width from the probe (or image dims). */
+  const [aspect, setAspect] = useState(1.4);
+  const [imageUri, setImageUri] = useState<string | null>(null);
+  const [rendered, setRendered] = useState<Map<number, string>>(new Map());
+  const [currentPage, setCurrentPage] = useState(0);
+  const [chromeVisible, setChromeVisible] = useState(true);
+  const [zoomed, setZoomed] = useState(false);
+  const [resetTick, setResetTick] = useState(0);
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [brightnessTier, setBrightnessTier] = useState<'system' | '35' | '65' | '100'>('system');
+
+  const listRef = useRef<FlatList<number>>(null);
+  const startedRef = useRef(false);
+  const touchedRef = useRef(false);
+  const inFlightRef = useRef(new Set<number>());
+  const lruRef = useRef<number[]>([]);
+  const absUriRef = useRef('');
+
+  const isPdf = doc.data?.fileType === 'pdf';
+
+  // One-shot open/probe. Image docs need no module; PDFs need raster + flag.
+  useEffect(() => {
+    if (startedRef.current || doc.isLoading) return;
+    startedRef.current = true;
+    const t = setTimeout(() => {
+      const data = doc.data;
+      if (!data || data.trashedAt !== null) {
+        setStatus('error');
+        return;
+      }
+      if (!touchedRef.current) {
+        touchedRef.current = true;
+        mut.touchLastOpened.mutate(data.id);
+      }
+      const abs = toAbsoluteUri(data.filePath);
+      absUriRef.current = abs;
+      if (IMAGE_TYPES.has(data.fileType)) {
+        Image.getSize(
+          abs,
+          (w, h) => {
+            setAspect(h / Math.max(1, w));
+            setImageUri(abs);
+            setPageCount(1);
+            setStatus('ready');
+          },
+          () => setStatus('error')
+        );
+        return;
+      }
+      if (data.fileType !== 'pdf' || !pdfRasterAvailable || !isFlagEnabled('onDevicePdfRenderer')) {
+        setStatus('unavailable');
+        return;
+      }
+      void (async () => {
+        try {
+          const { pageCount: n } = await openPdf(abs);
+          const dims = await probePdfSize(abs);
+          setAspect(dims.height / Math.max(1, dims.width));
+          setPageCount(n);
+          setStatus('ready');
+        } catch (e) {
+          setStatus(e instanceof PdfRasterError && e.cause2 === 'locked' ? 'locked' : 'error');
+        }
+      })();
+    }, 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot on doc load
+  }, [doc.isLoading, doc.data?.id]);
+
+  // Close the native document + restore brightness when leaving.
+  useEffect(
+    () => () => {
+      if (absUriRef.current && isPdf) void closePdf(absUriRef.current);
+      if (brightnessControlAvailable) void restoreSystemBrightness();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount only
+    []
+  );
+
+  const requestRender = useCallback(
+    (index: number, maxEdge = PAGE_MAX_EDGE) => {
+      if (!absUriRef.current || inFlightRef.current.has(index)) return;
+      if (maxEdge === PAGE_MAX_EDGE && rendered.has(index)) return;
+      inFlightRef.current.add(index);
+      void renderPdfPage(absUriRef.current, index, maxEdge)
+        .then((page) => {
+          setRendered((prev) => {
+            const next = new Map(prev);
+            next.set(index, page.uri);
+            lruRef.current = [...lruRef.current.filter((i) => i !== index), index];
+            while (lruRef.current.length > RENDER_CACHE_CAP) {
+              const evict = lruRef.current.shift();
+              if (evict !== undefined && evict !== index) next.delete(evict);
+            }
+            return next;
+          });
+        })
+        .catch(() => {})
+        .finally(() => inFlightRef.current.delete(index));
+    },
+    [rendered]
+  );
+
+  // FlatList requires a STABLE viewability callback — a useCallback with no
+  // deps, reading the latest requestRender through a ref (mirrored in an
+  // effect; refs are only read inside the event callback, never in render).
+  const requestRenderRef = useRef(requestRender);
+  useEffect(() => {
+    requestRenderRef.current = requestRender;
+  }, [requestRender]);
+  const onViewableItemsChanged = useCallback(
+    ({ viewableItems }: { viewableItems: ViewToken[] }) => {
+      const visible = viewableItems
+        .map((v) => v.index)
+        .filter((i): i is number => i !== null && i !== undefined);
+      if (visible.length === 0) return;
+      const primary = visible[0];
+      setCurrentPage((prev) => {
+        if (prev !== primary) setResetTick((t) => t + 1); // spring zoom back
+        return primary;
+      });
+      for (const i of visible) requestRenderRef.current(i);
+      requestRenderRef.current(Math.max(0, primary - 1));
+      requestRenderRef.current(primary + 1);
+    },
+    []
+  );
+
+  const paged = prefs.viewerMode === 'paged';
+  // Scroll mode: fit width. Paged mode: fit the whole page in the window.
+  const pageW = paged ? Math.min(window.width, window.height / aspect) : window.width;
+  const pageH = pageW * aspect;
+  const cellW = paged ? window.width : pageW;
+  const cellH = paged ? window.height : pageH;
+
+  const backdropKind = themeBackdrop(prefs.viewerTheme);
+  const backdropColor =
+    backdropKind === 'dark' ? HUD.viewerNight : backdropKind === 'sepia' ? HUD.viewerSepia : colors.background;
+
+  const jumpTo = (page: number) => {
+    const clamped = Math.min(pageCount - 1, Math.max(0, page));
+    listRef.current?.scrollToIndex({ index: clamped, animated: pageCount < 50 });
+  };
+
+  const applyBrightness = (tier: typeof brightnessTier) => {
+    setBrightnessTier(tier);
+    if (tier === 'system') void restoreSystemBrightness();
+    else void setBrightness(Number(tier) / 100);
+  };
+
+  if (status === 'loading' || doc.isLoading) {
+    return <View className="flex-1 bg-background" />;
+  }
+
+  if (status !== 'ready') {
+    const messages: Record<Exclude<Status, 'ready' | 'loading'>, { title: string; message: string }> = {
+      locked: { title: 'Password-protected PDF', message: 'Remove the password first, then read it here.' },
+      unavailable: {
+        title: 'Reader unavailable',
+        message: 'On-device PDF rendering is not available in this build yet.',
+      },
+      error: { title: "Couldn't open this document", message: 'It may have been moved or deleted.' },
+    };
+    const m = messages[status];
+    return (
+      <View className="flex-1 bg-background">
+        <Stack.Screen options={{ headerShown: true, title: '' }} />
+        <ErrorState title={m.title} message={m.message} />
+        <View className="gap-2 px-8 pb-10">
+          {status === 'locked' && docId ? (
+            <Button
+              title="Unlock PDF"
+              variant="outline"
+              onPress={() =>
+                router.replace({ pathname: '/tool/[toolId]', params: { toolId: 'unlock-pdf', docId } })
+              }
+            />
+          ) : null}
+          {docId && status !== 'error' ? (
+            <Button
+              title="Open details"
+              variant="ghost"
+              onPress={() => router.replace({ pathname: '/library/[id]', params: { id: docId } })}
+            />
+          ) : null}
+        </View>
+      </View>
+    );
+  }
+
+  const pages = Array.from({ length: pageCount }, (_, i) => i);
+
+  return (
+    <View className="flex-1" style={{ backgroundColor: backdropColor }}>
+      <Stack.Screen options={{ headerShown: false }} />
+      <StatusBar hidden={!chromeVisible} />
+
+      <FlatList
+        ref={listRef}
+        data={pages}
+        key={paged ? 'paged' : 'scroll'}
+        keyExtractor={(i) => String(i)}
+        horizontal={paged}
+        pagingEnabled={paged}
+        scrollEnabled={!zoomed}
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
+        windowSize={5}
+        initialNumToRender={2}
+        maxToRenderPerBatch={3}
+        removeClippedSubviews
+        onScrollBeginDrag={() => setChromeVisible(false)}
+        onViewableItemsChanged={onViewableItemsChanged}
+        viewabilityConfig={{ itemVisiblePercentThreshold: 55 }}
+        getItemLayout={(_, index) => ({
+          length: paged ? window.width : cellH,
+          offset: (paged ? window.width : cellH) * index,
+          index,
+        })}
+        renderItem={({ item: index }) => (
+          <View
+            style={{ width: cellW, height: cellH }}
+            className="items-center justify-center">
+            <ZoomablePage
+              width={pageW}
+              height={pageH}
+              resetSignal={resetTick}
+              onSingleTap={() => setChromeVisible((v) => !v)}
+              onZoomedChange={setZoomed}
+              onZoomSettle={(scale) => {
+                if (isPdf && scale > 1.3) {
+                  requestRender(index, Math.min(ZOOM_MAX_EDGE, Math.round(PAGE_MAX_EDGE * scale)));
+                }
+              }}>
+              <ViewerPage
+                uri={isPdf ? (rendered.get(index) ?? null) : imageUri}
+                width={pageW}
+                height={pageH}
+                theme={prefs.viewerTheme}
+              />
+            </ZoomablePage>
+          </View>
+        )}
+      />
+
+      {chromeVisible ? (
+        <>
+          {/* Header chrome */}
+          <View
+            className="absolute left-0 right-0 top-0 flex-row items-center gap-2 px-3 pb-2 pt-14"
+            style={{ backgroundColor: withAlpha(colors.background, 0.92) }}>
+            <IconButton icon={ChevronLeft} label="Back" size="sm" onPress={() => router.back()} />
+            <Text variant="body-sm" numberOfLines={1} className="flex-1 font-semibold">
+              {doc.data?.name ?? ''}
+            </Text>
+            {pageCount > 1 ? (
+              <Pressable
+                onPress={() => setJumpOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Jump to page"
+                className="rounded-full px-2.5 py-1"
+                style={{ backgroundColor: withAlpha(colors.primary, 0.12) }}>
+                <Text variant="caption" className="font-semibold" style={{ color: colors.primary }}>
+                  {currentPage + 1} / {pageCount}
+                </Text>
+              </Pressable>
+            ) : null}
+            {docId ? (
+              <IconButton
+                icon={Info}
+                label="Document details"
+                size="sm"
+                onPress={() => router.push({ pathname: '/library/[id]', params: { id: docId } })}
+              />
+            ) : null}
+            <IconButton icon={Settings2} label="Viewer settings" size="sm" onPress={() => setSheetOpen(true)} />
+          </View>
+
+          {/* Thumbnail rail */}
+          {isPdf && pageCount > 1 ? (
+            <View
+              className="absolute bottom-0 left-0 right-0 pb-8 pt-2"
+              style={{ backgroundColor: withAlpha(colors.background, 0.92) }}>
+              <FlatList
+                data={pages}
+                horizontal
+                keyExtractor={(i) => `t${i}`}
+                showsHorizontalScrollIndicator={false}
+                initialNumToRender={8}
+                windowSize={5}
+                contentContainerClassName="gap-2 px-3"
+                renderItem={({ item: index }) => (
+                  <ThumbCell
+                    docUri={absUriRef.current}
+                    index={index}
+                    aspect={aspect}
+                    active={index === currentPage}
+                    onPress={() => jumpTo(index)}
+                  />
+                )}
+              />
+            </View>
+          ) : null}
+        </>
+      ) : null}
+
+      <PromptModal
+        visible={jumpOpen}
+        title={`Go to page (1–${pageCount})`}
+        initialValue=""
+        confirmLabel="Go"
+        onCancel={() => setJumpOpen(false)}
+        onConfirm={(value) => {
+          setJumpOpen(false);
+          const n = Number.parseInt(value, 10);
+          if (Number.isFinite(n) && n >= 1) jumpTo(n - 1);
+        }}
+      />
+
+      <BottomSheet visible={sheetOpen} onClose={() => setSheetOpen(false)} title="Reading options">
+        <Text variant="caption" tone="muted" className="mb-1.5 font-medium">
+          Layout
+        </Text>
+        <Segmented
+          value={prefs.viewerMode}
+          onChange={(v) => setPref('viewerMode', v)}
+          options={[
+            { label: 'Continuous', value: 'scroll' },
+            { label: 'Single page', value: 'paged' },
+          ]}
+        />
+        <Text variant="caption" tone="muted" className="mb-1.5 mt-4 font-medium">
+          Page theme
+        </Text>
+        <Segmented
+          value={prefs.viewerTheme}
+          onChange={(v) => setPref('viewerTheme', v)}
+          options={[
+            { label: 'Normal', value: 'normal' },
+            { label: 'Night', value: 'night' },
+            { label: 'Sepia', value: 'sepia' },
+          ]}
+        />
+        {brightnessControlAvailable ? (
+          <>
+            <Text variant="caption" tone="muted" className="mb-1.5 mt-4 font-medium">
+              Brightness (while reading)
+            </Text>
+            <Segmented
+              value={brightnessTier}
+              onChange={applyBrightness}
+              options={[
+                { label: 'System', value: 'system' },
+                { label: 'Dim', value: '35' },
+                { label: 'Medium', value: '65' },
+                { label: 'Bright', value: '100' },
+              ]}
+            />
+          </>
+        ) : (
+          <Text variant="caption" tone="muted" className="mt-4">
+            Brightness control arrives with the next app update.
+          </Text>
+        )}
+        <View className="pb-2" />
+      </BottomSheet>
+    </View>
+  );
+}
+
+/** Lazy thumbnail — renders its page at thumb size on first mount. */
+const ThumbCell = ({
+  docUri,
+  index,
+  aspect,
+  active,
+  onPress,
+}: {
+  docUri: string;
+  index: number;
+  aspect: number;
+  active: boolean;
+  onPress: () => void;
+}) => {
+  const colors = useColors();
+  const [uri, setUri] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const t = setTimeout(() => {
+      void renderPdfPage(docUri, index, THUMB_EDGE)
+        .then((page) => {
+          if (!cancelled) setUri(page.uri);
+        })
+        .catch(() => {});
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [docUri, index]);
+
+  const w = 72;
+  const h = Math.round(w * aspect);
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`Page ${index + 1}`}
+      className="items-center">
+      <View
+        className="overflow-hidden rounded-md"
+        style={{
+          width: w,
+          height: Math.min(h, 110),
+          borderWidth: active ? 2 : 1,
+          borderColor: active ? colors.primary : colors.border,
+          backgroundColor: HUD.white,
+        }}>
+        {uri ? <Image source={{ uri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /> : null}
+      </View>
+      <Text variant="caption" tone={active ? undefined : 'muted'} className="mt-0.5">
+        {index + 1}
+      </Text>
+    </Pressable>
+  );
+};

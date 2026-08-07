@@ -44,6 +44,7 @@ import { FolderPickerSheet } from '@/components/library/FolderPickerSheet';
 import { SortFilterSheet } from '@/components/library/SortFilterSheet';
 import { hasAppCredential, requireUnlock } from '@/components/settings/UnlockHost';
 import { importPickedFiles } from '@/lib/library/importers';
+import { openDocument } from '@/lib/openDocument';
 import { TagsEditorSheet } from '@/components/library/TagsEditorSheet';
 import {
   DEFAULT_FILTERS,
@@ -502,7 +503,13 @@ export default function FilesScreen() {
               pinned={doc.pinned}
               favorite={doc.favorite}
               archived={doc.archived}
-              onPress={() => router.push({ pathname: '/library/[id]', params: { id: doc.id } })}
+              onPress={() =>
+                // Text-search hits are a READING intent — open the viewer
+                // (Phase 11); plain rows keep the management detail.
+                item.kind === 'textMatch'
+                  ? openDocument(router, doc)
+                  : router.push({ pathname: '/library/[id]', params: { id: doc.id } })
+              }
               onToggleFavorite={() =>
                 libMut.update.mutate({ id: doc.id, patch: { favorite: !doc.favorite } })
               }

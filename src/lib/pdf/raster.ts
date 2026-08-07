@@ -92,8 +92,11 @@ const wrap = async <T>(op: () => Promise<T>): Promise<T> => {
   }
 };
 
-// Probe-derived scale per open document uri; cleared on close.
-const scaleCache = new Map<string, number>();
+// Page-0 natural size (scale 1 = 72 dpi) per open document uri; cleared on
+// close. Dimensions are cached rather than a scale so callers with DIFFERENT
+// maxEdge targets (full page 2048, thumbnail 240, zoom 4096) each compute
+// their own scale from one probe.
+const probeCache = new Map<string, { width: number; height: number }>();
 
 export const openPdf = (uri: string): Promise<{ pageCount: number }> =>
   wrap(async () => {
@@ -101,23 +104,28 @@ export const openPdf = (uri: string): Promise<{ pageCount: number }> =>
     return { pageCount: info.pageCount };
   });
 
+/** Natural page-0 size at 72 dpi — aspect-ratio placeholders and scale math.
+ *  One probe render per document, cached until closePdf. */
+export const probePdfSize = (uri: string): Promise<{ width: number; height: number }> =>
+  wrap(async () => {
+    const cached = probeCache.get(uri);
+    if (cached) return cached;
+    const probe = await mustModule().generate(uri, 0, 1);
+    const dims = { width: probe.width, height: probe.height };
+    probeCache.set(uri, dims);
+    return dims;
+  });
+
 /** Renders one page (0-indexed) with its longest edge ≤ maxEdge. */
 export const renderPdfPage = (uri: string, page: number, maxEdge = BROWSE_MAX_EDGE): Promise<PageImage> =>
   wrap(async () => {
-    const mod = mustModule();
-    let scale = scaleCache.get(uri);
-    if (scale === undefined) {
-      const probe = await mod.generate(uri, 0, 1);
-      scale = computeRenderScale(probe.width, probe.height, maxEdge);
-      scaleCache.set(uri, scale);
-      if (page === 0 && scale === 1) return probe;
-    }
-    return mod.generate(uri, page, scale);
+    const dims = await probePdfSize(uri);
+    return mustModule().generate(uri, page, computeRenderScale(dims.width, dims.height, maxEdge));
   });
 
 /** Best-effort close — the native side deletes its temp files. */
 export const closePdf = async (uri: string): Promise<void> => {
-  scaleCache.delete(uri);
+  probeCache.delete(uri);
   try {
     await rasterMod?.close(uri);
   } catch {

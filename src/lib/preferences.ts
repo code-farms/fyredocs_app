@@ -32,6 +32,10 @@ export interface Preferences {
   /** Auto-backup cadence (Phase 9). Foreground-only: runs on app open when
    *  due — there is no background execution on this runtime. */
   backupFrequency: 'off' | 'daily' | 'weekly';
+  /** Viewer layout (Phase 11): continuous vertical scroll or single pages. */
+  viewerMode: 'scroll' | 'paged';
+  /** Viewer page theme (Phase 11) — rendered via a Skia color matrix. */
+  viewerTheme: 'normal' | 'night' | 'sepia';
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -45,11 +49,15 @@ export const DEFAULT_PREFERENCES: Preferences = {
   notificationsEnabled: true,
   secureDelete: false,
   backupFrequency: 'off',
+  viewerMode: 'scroll',
+  viewerTheme: 'normal',
 };
 
 /** Merges a stored (possibly older/partial/corrupt) blob over the defaults —
  *  unknown keys dropped, missing keys defaulted, wrong-typed values reset. */
 const BACKUP_FREQUENCIES = new Set(['off', 'daily', 'weekly']);
+const VIEWER_MODES = new Set(['scroll', 'paged']);
+const VIEWER_THEMES = new Set(['normal', 'night', 'sepia']);
 
 export const mergePreferences = (raw: unknown): Preferences => {
   if (typeof raw !== 'object' || raw === null) return { ...DEFAULT_PREFERENCES };
@@ -65,6 +73,12 @@ export const mergePreferences = (raw: unknown): Preferences => {
   // build's value on a downgraded install) — enum keys re-validate.
   if (!BACKUP_FREQUENCIES.has(out.backupFrequency as string)) {
     out.backupFrequency = DEFAULT_PREFERENCES.backupFrequency;
+  }
+  if (!VIEWER_MODES.has(out.viewerMode as string)) {
+    out.viewerMode = DEFAULT_PREFERENCES.viewerMode;
+  }
+  if (!VIEWER_THEMES.has(out.viewerTheme as string)) {
+    out.viewerTheme = DEFAULT_PREFERENCES.viewerTheme;
   }
   return out as unknown as Preferences;
 };

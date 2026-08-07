@@ -4,6 +4,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
+  BookOpen,
   CloudUpload,
   Image as ImageIcon,
   Link2,
@@ -20,6 +21,7 @@ import { useAuth } from '@/auth/authContext';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { backupDocument } from '@/lib/backup';
 import { isFlagEnabled } from '@/lib/flags';
+import { canOpenInViewer, openDocument } from '@/lib/openDocument';
 
 import {
   useDocumentTagIds,
@@ -262,8 +264,29 @@ export default function LibraryDocumentScreen() {
       {view === 'preview' ? (
         <>
           {/* Real render when the on-device raster exists (Phase 9);
-              placeholder tile otherwise — PdfPreview degrades internally. */}
-          <PdfPreview key={document.id} doc={document} />
+              placeholder tile otherwise — PdfPreview degrades internally.
+              Tapping the preview opens the reader (Phase 11). */}
+          {canOpenInViewer(document) ? (
+            <Pressable
+              onPress={() => openDocument(router, document)}
+              accessibilityRole="button"
+              accessibilityLabel={`Read ${document.name}`}
+              className="active:opacity-80">
+              <PdfPreview key={document.id} doc={document} />
+            </Pressable>
+          ) : (
+            <PdfPreview key={document.id} doc={document} />
+          )}
+          {canOpenInViewer(document) ? (
+            <View className="mt-3">
+              <Button
+                title="Read"
+                variant="gradient"
+                icon={<BookOpen size={16} color={colors.onBrand} />}
+                onPress={() => openDocument(router, document)}
+              />
+            </View>
+          ) : null}
           {document.fileType === 'pdf' || ['jpg', 'jpeg', 'png', 'webp'].includes(document.fileType) ? (
             <View className="mt-3">
               <Button
