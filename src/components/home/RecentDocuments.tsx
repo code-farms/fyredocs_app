@@ -55,9 +55,15 @@ export const RecentDocuments = () => {
               <Text variant="body-sm" numberOfLines={1} className="mt-2 font-medium">
                 {doc.name}
               </Text>
-              <Text variant="caption" tone="muted" numberOfLines={1}>
-                {formatRelative(new Date(doc.lastOpenedAt ?? doc.createdAt))}
-              </Text>
+              {doc.lastReadPage !== null && doc.lastReadPage > 0 ? (
+                <Text variant="caption" numberOfLines={1} style={{ color: colors.primary }}>
+                  Continue · page {doc.lastReadPage + 1}
+                </Text>
+              ) : (
+                <Text variant="caption" tone="muted" numberOfLines={1}>
+                  {formatRelative(new Date(doc.lastOpenedAt ?? doc.createdAt))}
+                </Text>
+              )}
             </Pressable>
           ))}
         </ScrollView>

@@ -44,6 +44,7 @@
     "fflate": "^0.8.3",
     "lucide-react-native": "^1.23.0",
     "nativewind": "^4.2.6",
+    "pdf-lib": "^1.17.1",
     "qrcode-generator": "^2.0.4",
     "react": "19.2.3",
     "react-dom": "19.2.3",

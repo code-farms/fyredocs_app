@@ -96,6 +96,22 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE documents ADD COLUMN synced_at INTEGER;
   `,
+  // v4 → v5: reading state + bookmarks (Phase 12). last_read_page is
+  // 0-indexed; last_read_offset is reserved for sub-page precision (always 0
+  // in v1). Neither write bumps updated_at — reading must not re-dirty
+  // backup or churn the date sort. Bookmarks cascade with the document.
+  `
+  ALTER TABLE documents ADD COLUMN last_read_page INTEGER;
+  ALTER TABLE documents ADD COLUMN last_read_offset REAL;
+  CREATE TABLE document_bookmarks (
+    id         TEXT PRIMARY KEY,
+    doc_id     TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    page       INTEGER NOT NULL,
+    name       TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_bookmarks_doc ON document_bookmarks(doc_id);
+  `,
 ];
 
 export const LATEST_VERSION = MIGRATIONS.length;

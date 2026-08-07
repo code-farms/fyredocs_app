@@ -64,6 +64,14 @@ export const useDocumentText = (docId: string) =>
     ...LOCAL,
   });
 
+export const useBookmarks = (docId: string) =>
+  useQuery({
+    queryKey: ['library', 'bookmarks', docId],
+    queryFn: () => store.listBookmarks(docId),
+    enabled: docId.length > 0,
+    ...LOCAL,
+  });
+
 /** FTS5 search over extracted text — the "Found in text" section in Files. */
 export const useTextSearch = (q: string, enabled = true) =>
   useQuery({
@@ -198,6 +206,38 @@ export const useLibraryMutations = () => {
       onSuccess: () => {
         invalidateFolders();
         invalidateDocs(); // hidden flags change which documents list/count
+      },
+      ...LOCAL,
+    }),
+    addBookmark: useMutation({
+      mutationFn: ({ docId, page, name }: { docId: string; page: number; name: string }) =>
+        store.addBookmark(docId, page, name),
+      onSuccess: (_d, vars) =>
+        void qc.invalidateQueries({ queryKey: ['library', 'bookmarks', vars.docId] }),
+      ...LOCAL,
+    }),
+    renameBookmark: useMutation({
+      mutationFn: ({ id, name }: { id: string; name: string; docId: string }) =>
+        store.renameBookmark(id, name),
+      onSuccess: (_d, vars) =>
+        void qc.invalidateQueries({ queryKey: ['library', 'bookmarks', vars.docId] }),
+      ...LOCAL,
+    }),
+    deleteBookmark: useMutation({
+      mutationFn: ({ id }: { id: string; docId: string }) => store.deleteBookmark(id),
+      onSuccess: (_d, vars) =>
+        void qc.invalidateQueries({ queryKey: ['library', 'bookmarks', vars.docId] }),
+      ...LOCAL,
+    }),
+    setLastRead: useMutation({
+      mutationFn: ({ docId, page }: { docId: string; page: number }) =>
+        store.setLastRead(docId, page, 0),
+      // Cheap on purpose: only recents (the Continue-reading caption) and
+      // the single doc key — a full library invalidation per page turn
+      // would thrash every list.
+      onSuccess: (_d, vars) => {
+        void qc.invalidateQueries({ queryKey: ['library', 'recent'] });
+        void qc.invalidateQueries({ queryKey: ['library', 'document', vars.docId] });
       },
       ...LOCAL,
     }),

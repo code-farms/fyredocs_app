@@ -1,0 +1,150 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, TextInput, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { ChevronDown, ChevronUp, X } from 'lucide-react-native';
+
+import { useDocumentText } from '@/hooks/useLibrary';
+import { searchDocument, type DocSearchResult } from '@/lib/docSearch';
+import { useColors, withAlpha } from '@/theme/colors';
+import { Button } from '@/components/ui/Button';
+import { IconButton } from '@/components/ui/IconButton';
+import { Text } from '@/components/ui/Typography';
+
+/**
+ * In-document search overlay (Phase 12). Searches the STORED text from the
+ * Extract-text pipeline (`document_text`, \f page separators) — matches are
+ * page-level (no glyph geometry exists to draw on-page highlights), and the
+ * caption says so. Documents without stored text get an "Extract text" CTA
+ * into the detail screen's Text tab.
+ */
+
+interface ViewerSearchBarProps {
+  docId: string;
+  /** Rendered page count — OCR page splits can drift; jump targets clamp. */
+  pageCount: number;
+  onJump: (page: number) => void;
+  onClose: () => void;
+}
+
+const EMPTY: DocSearchResult = { total: 0, pages: [] };
+
+export const ViewerSearchBar = ({ docId, pageCount, onJump, onClose }: ViewerSearchBarProps) => {
+  const colors = useColors();
+  const router = useRouter();
+  const text = useDocumentText(docId);
+
+  const [query, setQuery] = useState('');
+  const [caseSensitive, setCaseSensitive] = useState(false);
+  const [wholeWord, setWholeWord] = useState(false);
+  const [result, setResult] = useState<DocSearchResult>(EMPTY);
+  /** Index into result.pages of the last-jumped match page. */
+  const [cursor, setCursor] = useState(-1);
+  const inputRef = useRef<TextInput>(null);
+
+  const content = text.data?.content ?? null;
+
+  // Debounced search, off the keystroke (a full-doc scan is milliseconds in
+  // Hermes, but never on the typing interaction).
+  useEffect(() => {
+    const empty = !content || query.trim().length === 0;
+    const t = setTimeout(
+      () => {
+        setResult(empty ? EMPTY : searchDocument(content ?? '', query, { caseSensitive, wholeWord }));
+        setCursor(-1);
+      },
+      empty ? 0 : 250
+    );
+    return () => clearTimeout(t);
+  }, [content, query, caseSensitive, wholeWord]);
+
+  const matchPages = useMemo(
+    () => result.pages.map((p) => Math.min(pageCount - 1, p.page)).filter((p) => p >= 0),
+    [result, pageCount]
+  );
+
+  const step = (dir: 1 | -1) => {
+    if (matchPages.length === 0) return;
+    const next = (cursor + dir + matchPages.length) % matchPages.length;
+    setCursor(next);
+    onJump(matchPages[next]);
+  };
+
+  const toggleChip = (active: boolean, label: string, a11y: string, onPress: () => void) => (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      accessibilityLabel={a11y}
+      className="rounded-md px-2 py-1"
+      style={{ backgroundColor: active ? withAlpha(colors.primary, 0.16) : 'transparent' }}>
+      <Text
+        variant="caption"
+        className="font-semibold"
+        style={{ color: active ? colors.primary : colors.mutedForeground }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+
+  return (
+    <View
+      className="border-b px-3 pb-2 pt-1"
+      style={{ backgroundColor: withAlpha(colors.background, 0.96), borderColor: colors.border }}>
+      {content ? (
+        <>
+          <View className="flex-row items-center gap-1.5">
+            <TextInput
+              ref={inputRef}
+              value={query}
+              onChangeText={setQuery}
+              placeholder="Search in document"
+              placeholderTextColor={colors.mutedForeground}
+              autoFocus
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              onSubmitEditing={() => step(1)}
+              accessibilityLabel="Search in document"
+              className="flex-1 rounded-lg px-3 py-1.5 text-sm"
+              style={{ color: colors.foreground, backgroundColor: withAlpha(colors.border, 0.4) }}
+            />
+            {toggleChip(caseSensitive, 'Aa', 'Match case', () => setCaseSensitive((v) => !v))}
+            {toggleChip(wholeWord, 'W', 'Whole word', () => setWholeWord((v) => !v))}
+            <IconButton icon={ChevronUp} label="Previous match" size="sm" onPress={() => step(-1)} />
+            <IconButton icon={ChevronDown} label="Next match" size="sm" onPress={() => step(1)} />
+            <IconButton icon={X} label="Close search" size="sm" onPress={onClose} />
+          </View>
+          <View className="mt-1 flex-row items-center justify-between px-1">
+            <Text variant="caption" tone="muted">
+              {query.trim().length === 0
+                ? 'Matches are page-level'
+                : matchPages.length === 0
+                  ? 'No matches'
+                  : `${result.total} match${result.total === 1 ? '' : 'es'} · ${Math.max(1, cursor + 1)} / ${matchPages.length} pages`}
+            </Text>
+            {query.trim().length > 0 && matchPages.length > 0 ? (
+              <Text variant="caption" tone="muted">
+                Matches are page-level
+              </Text>
+            ) : null}
+          </View>
+        </>
+      ) : (
+        <View className="flex-row items-center gap-2 py-1">
+          <Text variant="caption" tone="muted" className="flex-1">
+            No text yet — extract it once to search this document.
+          </Text>
+          <Button
+            title="Extract text"
+            size="sm"
+            variant="outline"
+            onPress={() =>
+              router.push({ pathname: '/library/[id]', params: { id: docId, tab: 'text' } })
+            }
+          />
+          <IconButton icon={X} label="Close search" size="sm" onPress={onClose} />
+        </View>
+      )}
+    </View>
+  );
+};

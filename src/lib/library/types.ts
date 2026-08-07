@@ -41,9 +41,39 @@ export interface LocalDocument {
   /** When this document last reached the cloud (Phase 9); null or older
    *  than updatedAt = pending backup. */
   syncedAt: number | null;
+  /** Last page read in the viewer (0-indexed); null = never opened there. */
+  lastReadPage: number | null;
+  /** Reserved sub-page scroll precision (always 0 in v1). */
+  lastReadOffset: number | null;
   createdAt: number;
   updatedAt: number;
 }
+
+/** A saved position inside one document (Phase 12). */
+export interface Bookmark {
+  id: string;
+  docId: string;
+  /** 0-indexed page. */
+  page: number;
+  name: string;
+  createdAt: number;
+}
+
+export interface BookmarkRow {
+  id: string;
+  doc_id: string;
+  page: number;
+  name: string;
+  created_at: number;
+}
+
+export const rowToBookmark = (r: BookmarkRow): Bookmark => ({
+  id: r.id,
+  docId: r.doc_id,
+  page: r.page,
+  name: r.name,
+  createdAt: r.created_at,
+});
 
 export interface LocalFolder {
   id: string;
@@ -136,6 +166,8 @@ export interface DocumentRow {
   trashed_at: number | null;
   last_opened_at: number | null;
   synced_at: number | null;
+  last_read_page: number | null;
+  last_read_offset: number | null;
   created_at: number;
   updated_at: number;
 }
@@ -160,6 +192,8 @@ export const rowToDocument = (r: DocumentRow): LocalDocument => ({
   trashedAt: r.trashed_at,
   lastOpenedAt: r.last_opened_at,
   syncedAt: r.synced_at ?? null,
+  lastReadPage: r.last_read_page ?? null,
+  lastReadOffset: r.last_read_offset ?? null,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });

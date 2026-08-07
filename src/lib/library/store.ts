@@ -31,10 +31,13 @@ import {
 } from './queryBuilder';
 import {
   rowToDocument,
+  rowToBookmark,
   rowToDocumentText,
   rowToFolder,
   rowToTag,
   type DocumentRow,
+  type Bookmark,
+  type BookmarkRow,
   type DocumentText,
   type DocumentTextRow,
   type FolderRow,
@@ -217,6 +220,15 @@ export const duplicateDocument = async (id: string): Promise<LocalDocument | nul
   );
   const text = await getDocumentText(id);
   if (text) await setDocumentText(copyId, text.content, text.source, text.language);
+  // Bookmarks copy row-by-row: the TEXT PK needs a fresh id per copy, so a
+  // single INSERT…SELECT can't mint them.
+  const bookmarks = await listBookmarks(id);
+  for (const b of bookmarks) {
+    await getDb().runAsync(
+      'INSERT INTO document_bookmarks (id, doc_id, page, name, created_at) VALUES (?, ?, ?, ?, ?)',
+      [newId(), copyId, b.page, b.name, b.createdAt]
+    );
+  }
   return getDocument(copyId);
 };
 
@@ -328,6 +340,49 @@ export const searchDocumentText = async (
   const { sql, params } = buildTextSearch(match, limit);
   const rows = await getDb().getAllAsync<DocumentRow & { snippet: string }>(sql, params);
   return rows.map((r) => ({ doc: rowToDocument(r), snippet: r.snippet }));
+};
+
+// ─── Reading state + bookmarks (Phase 12) ───────────────────────────────────
+
+/** Persists the reading position. Deliberately no updated_at bump — reading
+ *  must not re-dirty backup (synced_at compare) or churn the date sort. */
+export const setLastRead = async (id: string, page: number, offset = 0): Promise<void> => {
+  await ready();
+  await getDb().runAsync('UPDATE documents SET last_read_page = ?, last_read_offset = ? WHERE id = ?', [
+    page,
+    offset,
+    id,
+  ]);
+};
+
+export const listBookmarks = async (docId: string): Promise<Bookmark[]> => {
+  await ready();
+  const rows = await getDb().getAllAsync<BookmarkRow>(
+    'SELECT * FROM document_bookmarks WHERE doc_id = ? ORDER BY page, created_at',
+    [docId]
+  );
+  return rows.map(rowToBookmark);
+};
+
+export const addBookmark = async (docId: string, page: number, name: string): Promise<Bookmark> => {
+  await ready();
+  const id = newId();
+  const now = Date.now();
+  await getDb().runAsync(
+    'INSERT INTO document_bookmarks (id, doc_id, page, name, created_at) VALUES (?, ?, ?, ?, ?)',
+    [id, docId, page, name, now]
+  );
+  return { id, docId, page, name, createdAt: now };
+};
+
+export const renameBookmark = async (id: string, name: string): Promise<void> => {
+  await ready();
+  await getDb().runAsync('UPDATE document_bookmarks SET name = ? WHERE id = ?', [name, id]);
+};
+
+export const deleteBookmark = async (id: string): Promise<void> => {
+  await ready();
+  await getDb().runAsync('DELETE FROM document_bookmarks WHERE id = ?', [id]);
 };
 
 export const touchLastOpened = async (id: string): Promise<void> => {

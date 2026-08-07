@@ -258,6 +258,8 @@ describe('rowToDocument', () => {
       trashed_at: null,
       last_opened_at: 99,
       synced_at: null,
+      last_read_page: 3,
+      last_read_offset: null,
       created_at: 1,
       updated_at: 2,
     };
@@ -271,6 +273,8 @@ describe('rowToDocument', () => {
       pinned: false,
       folderId: null,
       lastOpenedAt: 99,
+      lastReadPage: 3,
+      lastReadOffset: null,
     });
     expect(doc.mimeType).toBeUndefined();
   });
@@ -292,6 +296,15 @@ describe('schema', () => {
 
   it('migration 4 adds backup bookkeeping', () => {
     expect(MIGRATIONS[3]).toContain('ALTER TABLE documents ADD COLUMN synced_at INTEGER');
+  });
+
+  it('migration 5 adds reading state + bookmarks', () => {
+    const ddl = MIGRATIONS[4];
+    expect(ddl).toContain('ALTER TABLE documents ADD COLUMN last_read_page INTEGER');
+    expect(ddl).toContain('ALTER TABLE documents ADD COLUMN last_read_offset REAL');
+    expect(ddl).toContain('CREATE TABLE document_bookmarks');
+    expect(ddl).toContain('ON DELETE CASCADE');
+    expect(ddl).toContain('idx_bookmarks_doc');
   });
 
   it('migration 3 adds folder security flags', () => {

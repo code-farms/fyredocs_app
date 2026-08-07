@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Image, Pressable, useWindowDimensions, View, type ViewToken } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { ChevronLeft, Info, Settings2 } from 'lucide-react-native';
+import { Bookmark, BookmarkCheck, ChevronLeft, Info, Search, Settings2 } from 'lucide-react-native';
 
 import { usePreferences } from '@/context/PreferencesContext';
-import { useLibraryMutations, useLocalDocument } from '@/hooks/useLibrary';
+import { useBookmarks, useLibraryMutations, useLocalDocument } from '@/hooks/useLibrary';
 import { brightnessControlAvailable, restoreSystemBrightness, setBrightness } from '@/lib/brightness';
 import { isFlagEnabled } from '@/lib/flags';
 import { toAbsoluteUri } from '@/lib/library/files';
@@ -17,6 +17,7 @@ import {
   probePdfSize,
   renderPdfPage,
 } from '@/lib/pdf/raster';
+import { enqueue } from '@/lib/toastQueue';
 import { themeBackdrop } from '@/lib/viewerThemes';
 import { HUD, useColors, withAlpha } from '@/theme/colors';
 import { BottomSheet } from '@/components/ui/BottomSheet';
@@ -26,7 +27,9 @@ import { IconButton } from '@/components/ui/IconButton';
 import { PromptModal } from '@/components/ui/PromptModal';
 import { Segmented } from '@/components/ui/Segmented';
 import { Text } from '@/components/ui/Typography';
+import { BookmarksSheet } from '@/components/viewer/BookmarksSheet';
 import { ViewerPage } from '@/components/viewer/ViewerPage';
+import { ViewerSearchBar } from '@/components/viewer/ViewerSearchBar';
 import { ZoomablePage } from '@/components/viewer/ZoomablePage';
 
 /**
@@ -67,6 +70,9 @@ export default function ViewerScreen() {
   const [resetTick, setResetTick] = useState(0);
   const [jumpOpen, setJumpOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [marksOpen, setMarksOpen] = useState(false);
+  const [flashPage, setFlashPage] = useState<number | null>(null);
   const [brightnessTier, setBrightnessTier] = useState<'system' | '35' | '65' | '100'>('system');
 
   const listRef = useRef<FlatList<number>>(null);
@@ -75,6 +81,12 @@ export default function ViewerScreen() {
   const inFlightRef = useRef(new Set<number>());
   const lruRef = useRef<number[]>([]);
   const absUriRef = useRef('');
+  /** Resume target, captured ONCE at open (later invalidations must not re-jump). */
+  const resumeRef = useRef(0);
+  const currentPageRef = useRef(0);
+  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const bookmarks = useBookmarks(docId ?? '');
 
   const isPdf = doc.data?.fileType === 'pdf';
 
@@ -91,6 +103,7 @@ export default function ViewerScreen() {
       if (!touchedRef.current) {
         touchedRef.current = true;
         mut.touchLastOpened.mutate(data.id);
+        resumeRef.current = data.lastReadPage ?? 0;
       }
       const abs = toAbsoluteUri(data.filePath);
       absUriRef.current = abs;
@@ -132,6 +145,26 @@ export default function ViewerScreen() {
     () => () => {
       if (absUriRef.current && isPdf) void closePdf(absUriRef.current);
       if (brightnessControlAvailable) void restoreSystemBrightness();
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount only
+    []
+  );
+
+  // Reading position: debounced while reading, final write on unmount.
+  // setLastRead deliberately skips updated_at, so page turns never re-dirty
+  // backup state or churn sort orders.
+  useEffect(() => {
+    currentPageRef.current = currentPage;
+    if (!docId || pageCount <= 1 || status !== 'ready') return;
+    const t = setTimeout(() => mut.setLastRead.mutate({ docId, page: currentPage }), 1500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mut is stable per-key mutations
+  }, [currentPage, docId, pageCount, status]);
+  useEffect(
+    () => () => {
+      if (docId && currentPageRef.current > 0) {
+        mut.setLastRead.mutate({ docId, page: currentPageRef.current });
+      }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount only
     []
@@ -186,7 +219,36 @@ export default function ViewerScreen() {
     []
   );
 
+  // Resume (Phase 12): one-shot jump to the saved page once the list exists.
+  // Page-granular — the offset column is reserved for later precision.
+  const resumedRef = useRef(false);
+  useEffect(() => {
+    if (status !== 'ready' || resumedRef.current) return;
+    resumedRef.current = true;
+    if (resumeRef.current > 0 && pageCount > 1) {
+      const target = Math.min(pageCount - 1, resumeRef.current);
+      const t = setTimeout(
+        () => listRef.current?.scrollToIndex({ index: target, animated: false }),
+        50
+      );
+      return () => clearTimeout(t);
+    }
+  }, [status, pageCount]);
+
   const paged = prefs.viewerMode === 'paged';
+
+  // The layout toggle re-keys the FlatList (fresh virtualization) — without
+  // this, switching Continuous ↔ Single page dumped the reader back to page 1.
+  const pagedRef = useRef(paged);
+  useEffect(() => {
+    if (pagedRef.current === paged) return;
+    pagedRef.current = paged;
+    const t = setTimeout(
+      () => listRef.current?.scrollToIndex({ index: currentPageRef.current, animated: false }),
+      0
+    );
+    return () => clearTimeout(t);
+  }, [paged]);
   // Scroll mode: fit width. Paged mode: fit the whole page in the window.
   const pageW = paged ? Math.min(window.width, window.height / aspect) : window.width;
   const pageH = pageW * aspect;
@@ -200,6 +262,27 @@ export default function ViewerScreen() {
   const jumpTo = (page: number) => {
     const clamped = Math.min(pageCount - 1, Math.max(0, page));
     listRef.current?.scrollToIndex({ index: clamped, animated: pageCount < 50 });
+  };
+
+  /** Jump + briefly outline the target cell (search/bookmark navigation). */
+  const jumpAndFlash = (page: number) => {
+    const clamped = Math.min(pageCount - 1, Math.max(0, page));
+    jumpTo(clamped);
+    setFlashPage(clamped);
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = setTimeout(() => setFlashPage(null), 700);
+  };
+
+  const currentBookmark = (bookmarks.data ?? []).find((b) => b.page === currentPage);
+  const toggleBookmark = () => {
+    if (!docId) return;
+    if (currentBookmark) {
+      mut.deleteBookmark.mutate({ id: currentBookmark.id, docId });
+      enqueue('info', 'Bookmark removed');
+    } else {
+      mut.addBookmark.mutate({ docId, page: currentPage, name: `Page ${currentPage + 1}` });
+      enqueue('success', `Bookmarked page ${currentPage + 1}`);
+    }
   };
 
   const applyBrightness = (tier: typeof brightnessTier) => {
@@ -270,6 +353,9 @@ export default function ViewerScreen() {
         maxToRenderPerBatch={3}
         removeClippedSubviews
         onScrollBeginDrag={() => setChromeVisible(false)}
+        onScrollToIndexFailed={(info) => {
+          setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, animated: false }), 250);
+        }}
         onViewableItemsChanged={onViewableItemsChanged}
         viewabilityConfig={{ itemVisiblePercentThreshold: 55 }}
         getItemLayout={(_, index) => ({
@@ -279,7 +365,11 @@ export default function ViewerScreen() {
         })}
         renderItem={({ item: index }) => (
           <View
-            style={{ width: cellW, height: cellH }}
+            style={{
+              width: cellW,
+              height: cellH,
+              ...(flashPage === index ? { borderWidth: 2, borderColor: colors.primary } : null),
+            }}
             className="items-center justify-center">
             <ZoomablePage
               width={pageW}
@@ -307,33 +397,61 @@ export default function ViewerScreen() {
         <>
           {/* Header chrome */}
           <View
-            className="absolute left-0 right-0 top-0 flex-row items-center gap-2 px-3 pb-2 pt-14"
+            className="absolute left-0 right-0 top-0"
             style={{ backgroundColor: withAlpha(colors.background, 0.92) }}>
-            <IconButton icon={ChevronLeft} label="Back" size="sm" onPress={() => router.back()} />
-            <Text variant="body-sm" numberOfLines={1} className="flex-1 font-semibold">
-              {doc.data?.name ?? ''}
-            </Text>
-            {pageCount > 1 ? (
-              <Pressable
-                onPress={() => setJumpOpen(true)}
-                accessibilityRole="button"
-                accessibilityLabel="Jump to page"
-                className="rounded-full px-2.5 py-1"
-                style={{ backgroundColor: withAlpha(colors.primary, 0.12) }}>
-                <Text variant="caption" className="font-semibold" style={{ color: colors.primary }}>
-                  {currentPage + 1} / {pageCount}
-                </Text>
-              </Pressable>
-            ) : null}
-            {docId ? (
-              <IconButton
-                icon={Info}
-                label="Document details"
-                size="sm"
-                onPress={() => router.push({ pathname: '/library/[id]', params: { id: docId } })}
+            <View className="flex-row items-center gap-2 px-3 pb-2 pt-14">
+              <IconButton icon={ChevronLeft} label="Back" size="sm" onPress={() => router.back()} />
+              <Text variant="body-sm" numberOfLines={1} className="flex-1 font-semibold">
+                {doc.data?.name ?? ''}
+              </Text>
+              {pageCount > 1 ? (
+                <Pressable
+                  onPress={() => setJumpOpen(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Jump to page"
+                  className="rounded-full px-2.5 py-1"
+                  style={{ backgroundColor: withAlpha(colors.primary, 0.12) }}>
+                  <Text variant="caption" className="font-semibold" style={{ color: colors.primary }}>
+                    {currentPage + 1} / {pageCount}
+                  </Text>
+                </Pressable>
+              ) : null}
+              {docId ? (
+                <IconButton
+                  icon={Search}
+                  label="Search in document"
+                  size="sm"
+                  onPress={() => setSearchOpen((v) => !v)}
+                />
+              ) : null}
+              {docId ? (
+                <IconButton
+                  icon={currentBookmark ? BookmarkCheck : Bookmark}
+                  label={currentBookmark ? 'Remove bookmark' : 'Bookmark this page'}
+                  size="sm"
+                  color={currentBookmark ? colors.primary : undefined}
+                  onPress={toggleBookmark}
+                  onLongPress={() => setMarksOpen(true)}
+                />
+              ) : null}
+              {docId ? (
+                <IconButton
+                  icon={Info}
+                  label="Document details"
+                  size="sm"
+                  onPress={() => router.push({ pathname: '/library/[id]', params: { id: docId } })}
+                />
+              ) : null}
+              <IconButton icon={Settings2} label="Viewer settings" size="sm" onPress={() => setSheetOpen(true)} />
+            </View>
+            {searchOpen && docId ? (
+              <ViewerSearchBar
+                docId={docId}
+                pageCount={pageCount}
+                onJump={jumpAndFlash}
+                onClose={() => setSearchOpen(false)}
               />
             ) : null}
-            <IconButton icon={Settings2} label="Viewer settings" size="sm" onPress={() => setSheetOpen(true)} />
           </View>
 
           {/* Thumbnail rail */}
@@ -362,6 +480,15 @@ export default function ViewerScreen() {
             </View>
           ) : null}
         </>
+      ) : null}
+
+      {doc.data ? (
+        <BookmarksSheet
+          visible={marksOpen}
+          onClose={() => setMarksOpen(false)}
+          doc={doc.data}
+          onJump={jumpAndFlash}
+        />
       ) : null}
 
       <PromptModal

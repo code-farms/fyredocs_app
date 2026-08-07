@@ -94,7 +94,7 @@ const ToggleChip = ({
 
 export default function LibraryDocumentScreen() {
   const router = useRouter();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, tab } = useLocalSearchParams<{ id: string; tab?: string }>();
   const colors = useColors();
   const queryClient = useQueryClient();
   const { isAuthenticated } = useAuth();
@@ -112,7 +112,9 @@ export default function LibraryDocumentScreen() {
   const [sharing, setSharing] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [shareLinkOpen, setShareLinkOpen] = useState(false);
-  const [view, setView] = useState<'preview' | 'text'>('preview');
+  // `?tab=text` (viewer's Extract-text CTA) lands on the Text tab directly;
+  // anything else keeps the preview default, so old links are unaffected.
+  const [view, setView] = useState<'preview' | 'text'>(tab === 'text' ? 'text' : 'preview');
 
   // Opening counts as "recent" — once per screen visit.
   const touchedRef = useRef(false);
