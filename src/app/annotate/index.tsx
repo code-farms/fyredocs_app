@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { FlatList, Image, Pressable, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check } from 'lucide-react-native';
+import { Check, MoreVertical } from 'lucide-react-native';
+
+import * as DocumentPicker from 'expo-document-picker';
+import * as LegacyFileSystem from 'expo-file-system/legacy';
+import { PDFDocument } from 'pdf-lib';
 
 import type { PickedFile } from '@/types';
 import { useAuth } from '@/auth/authContext';
@@ -11,12 +15,21 @@ import { useAnnotateSession } from '@/context/AnnotateSessionContext';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { useJob } from '@/hooks/useJob';
 import { useLocalDocument } from '@/hooks/useLibrary';
+import { serializeDocument, parseDocument } from '@/lib/annotate/annotationsJson';
+import { loadDrafts } from '@/lib/annotate/drafts';
+import type { Annotation } from '@/lib/annotate/model';
 import { flattenPage, skiaAvailable } from '@/lib/annotate/engine';
+import { pageGeometries } from '@/lib/annotate/pageSpace';
+import { appendAnnotationsToPdf } from '@/lib/annotate/pdfAnnots';
+import { readAnnotationsFromPdf } from '@/lib/annotate/pdfAnnotsRead';
+import { exportXfdf, importXfdf } from '@/lib/annotate/xfdf';
 import { unzipPageImages } from '@/lib/annotate/zip';
-import { downloadToCache } from '@/lib/download';
-import { toAbsoluteUri } from '@/lib/library/files';
-import { linkServerDocument, saveJobResultToLibrary } from '@/lib/library/importers';
-import { setPageCount } from '@/lib/library/store';
+import { downloadToCache, shareLocalFile } from '@/lib/download';
+import { formatBytes } from '@/lib/format';
+import { readBase64File, toAbsoluteUri, writeTempCacheFile } from '@/lib/library/files';
+import { linkServerDocument, saveJobResultToLibrary, savePdfToLibrary } from '@/lib/library/importers';
+import { deleteDocumentAnnotations, setPageCount } from '@/lib/library/store';
+import type { LocalDocument } from '@/lib/library/types';
 import { isFlagEnabled } from '@/lib/flags';
 import {
   closePdf,
@@ -25,14 +38,18 @@ import {
   PdfRasterError,
   renderPdfPage,
 } from '@/lib/pdf/raster';
+import { readPdfPageInfo, WRITER_MAX_BYTES } from '@/lib/pdf/writer';
 import { Button } from '@/components/ui/Button';
 import { confirm } from '@/components/ui/ConfirmSheet';
 import { toast } from '@/lib/toast';
 import { useColors, withAlpha } from '@/theme/colors';
+import { ActionSheet } from '@/components/ui/ActionSheet';
 import { Badge } from '@/components/ui/Badge';
 import { ErrorState } from '@/components/ui/ErrorState';
+import { IconButton } from '@/components/ui/IconButton';
 import { Text } from '@/components/ui/Typography';
 import { ProgressBar } from '@/components/ProgressBar';
+import { SaveModeSheet, type SaveMode } from '@/components/annotate/SaveModeSheet';
 
 /**
  * Annotate entry (Phase 7): renders the document into page images (PDFs go
@@ -60,6 +77,9 @@ export default function AnnotateIndexScreen() {
   const [errorMsg, setErrorMsg] = useState('');
   const [lockedPdf, setLockedPdf] = useState(false);
   const [localPct, setLocalPct] = useState(0);
+  const [saveSheetOpen, setSaveSheetOpen] = useState(false);
+  const [annotateBlocked, setAnnotateBlocked] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
   const startedRef = useRef(false);
 
   const renderUpload = useFileUpload();
@@ -106,7 +126,10 @@ export default function AnnotateIndexScreen() {
           }
           void queryClient.invalidateQueries({ queryKey: ['library'] });
           toast.success('Annotated copy saved');
-          session.clear();
+          // The markup now lives in the output file — drop the drafts so
+          // they don't resurrect on the next annotate session.
+          void deleteDocumentAnnotations(source.id);
+          session.reset();
           router.replace({ pathname: '/library/[id]', params: { id: saved.id } });
         } catch {
           toast.error("Couldn't save the annotated copy — try again.");
@@ -135,6 +158,24 @@ export default function AnnotateIndexScreen() {
       return;
     }
     session.setDoc(data);
+    // Phase 15: resume unsaved markup — drafts first, else annotations read
+    // back out of a previously annotate-saved PDF (/Annots → model). Pages
+    // aren't tappable until the session is ready, so the async seed can't
+    // clobber fresh edits; a failed read never blocks (bonus, not gate).
+    void (async () => {
+      const drafts = await loadDrafts(data.id);
+      if (Object.keys(drafts).length > 0) {
+        session.seedAnnotations(drafts);
+        return;
+      }
+      if (data.fileType !== 'pdf' || data.fileSize > WRITER_MAX_BYTES) return;
+      try {
+        const fromPdf = await readAnnotationsFromPdf(await readBase64File(data.filePath));
+        if (Object.keys(fromPdf).length > 0) session.seedAnnotations(fromPdf);
+      } catch {
+        // Unreadable/exotic PDF — start with a clean slate.
+      }
+    })();
     if (IMAGE_TYPES.has(data.fileType)) {
       session.setPageUris([toAbsoluteUri(data.filePath)]);
       setPhase('ready');
@@ -207,20 +248,78 @@ export default function AnnotateIndexScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot prepare on doc load
   }, [doc.isLoading, doc.data?.id]);
 
+  const anyOfKind = (...kinds: string[]) =>
+    Object.values(session.annotations).some((list) => list.some((a) => kinds.includes(a.kind)));
+
+  /** Why annotate-mode saving is unavailable, or null when it's allowed.
+   *  Probes the PDF for encryption — loading with ignoreEncryption and
+   *  re-saving would silently strip the password (Phase 14's refusal). */
+  const computeAnnotateBlocked = async (source: LocalDocument): Promise<string | null> => {
+    if (anyOfKind('blur', 'redact')) {
+      return 'Blur and redact need flattening — the original content must not survive in the copy.';
+    }
+    if (!isFlagEnabled('onDevicePdfWriter')) return 'Annotation-mode saving is unavailable right now.';
+    if (source.fileType !== 'pdf') return "Images can't hold PDF annotations — the copy is built from the image.";
+    if (source.fileSize > WRITER_MAX_BYTES) {
+      return `Annotation-mode saving tops out at ${formatBytes(WRITER_MAX_BYTES)}.`;
+    }
+    try {
+      const info = await readPdfPageInfo(await readBase64File(source.filePath));
+      if (info.encrypted) {
+        return "Saving annotations would strip this PDF's password — unlock it first.";
+      }
+    } catch {
+      return "This PDF couldn't be read for annotation-mode saving.";
+    }
+    return null;
+  };
+
   const save = async () => {
     const source = session.doc;
     if (!source || session.annotatedPageCount === 0) {
       toast.info('Nothing to save yet — annotate a page first.');
       return;
     }
-    const ok = await confirm({
-      title: 'Save annotated copy?',
-      message:
-        'Saves a new image-based PDF with your annotations baked in. Text in the copy is no longer selectable or searchable — run Extract text on it if you need that back. Blurred and redacted areas are permanently removed in the copy.',
-      confirmLabel: 'Save copy',
-    });
-    if (!ok) return;
+    await session.flushDrafts();
+    setAnnotateBlocked(await computeAnnotateBlocked(source));
+    setSaveSheetOpen(true);
+  };
 
+  /** Non-destructive save: real /Annot objects appended to the SAME loaded
+   *  document (never copyPages — that would rebuild content streams and
+   *  forfeit the intact-text-layer promise). Fully offline. */
+  const saveAnnotate = async () => {
+    const source = session.doc;
+    if (!source) return;
+    setPhase('saving');
+    try {
+      const base64 = await readBase64File(source.filePath);
+      const pdfDoc = await PDFDocument.load(base64, { updateMetadata: false });
+      const signatures = new Map<string, string>();
+      for (const list of Object.values(session.annotations)) {
+        for (const a of list) {
+          if (a.kind === 'signature' && !signatures.has(a.sigRelPath)) {
+            signatures.set(a.sigRelPath, await readBase64File(a.sigRelPath));
+          }
+        }
+      }
+      await appendAnnotationsToPdf(pdfDoc, session.annotations, { signatures });
+      const bytes = await pdfDoc.save();
+      const saved = await savePdfToLibrary(`${source.name} (annotated)`, bytes, {
+        pageCount: pdfDoc.getPageCount(),
+      });
+      void deleteDocumentAnnotations(source.id);
+      void queryClient.invalidateQueries({ queryKey: ['library'] });
+      toast.success('Annotated copy saved — text layer intact');
+      session.reset();
+      router.replace({ pathname: '/library/[id]', params: { id: saved.id } });
+    } catch {
+      toast.error("Couldn't save as annotations — try Flatten instead.");
+      setPhase('ready');
+    }
+  };
+
+  const saveFlatten = async () => {
     setPhase('saving');
     try {
       const files: PickedFile[] = [];
@@ -244,6 +343,84 @@ export default function AnnotateIndexScreen() {
     } catch {
       toast.error("Couldn't prepare the annotated pages — try again.");
       setPhase('ready');
+    }
+  };
+
+  const onPickMode = (mode: SaveMode) => {
+    setSaveSheetOpen(false);
+    if (mode === 'annotate') void saveAnnotate();
+    else void saveFlatten();
+  };
+
+  // ── XFDF / JSON export + import (Phase 15) ────────────────────────────────
+
+  const exportAnnotations = async (format: 'xfdf' | 'json') => {
+    const source = session.doc;
+    if (!source || session.annotatedPageCount === 0) {
+      toast.info('Nothing to export yet — annotate a page first.');
+      return;
+    }
+    await session.flushDrafts();
+    try {
+      let payload: string;
+      if (format === 'xfdf') {
+        // XFDF coordinates live in PDF user space — needs the page geometry.
+        const pdfDoc = await PDFDocument.load(await readBase64File(source.filePath), {
+          ignoreEncryption: true,
+          updateMetadata: false,
+        });
+        payload = exportXfdf(session.annotations, pageGeometries(pdfDoc));
+      } else {
+        payload = serializeDocument(session.annotations);
+      }
+      const uri = writeTempCacheFile(`${source.name}.annotations.${format}`, payload);
+      await shareLocalFile(uri);
+    } catch {
+      toast.error("Couldn't export the annotations — try again.");
+    }
+  };
+
+  const importAnnotations = async () => {
+    const source = session.doc;
+    if (!source) return;
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({ copyToCacheDirectory: true });
+      const asset = picked.canceled ? null : picked.assets?.[0];
+      if (!asset) return;
+      const raw = (await LegacyFileSystem.readAsStringAsync(asset.uri)).trim();
+
+      let imported: Record<number, Annotation[]> | null = null;
+      if (raw.startsWith('<')) {
+        if (source.fileType !== 'pdf') {
+          toast.error('XFDF import needs a PDF document.');
+          return;
+        }
+        const pdfDoc = await PDFDocument.load(await readBase64File(source.filePath), {
+          ignoreEncryption: true,
+          updateMetadata: false,
+        });
+        imported = importXfdf(raw, pageGeometries(pdfDoc));
+      } else {
+        imported = parseDocument(raw);
+      }
+      if (!imported || Object.keys(imported).length === 0) {
+        toast.error("Couldn't read any annotations from that file.");
+        return;
+      }
+      if (session.annotatedPageCount > 0) {
+        const ok = await confirm({
+          title: 'Replace current markup?',
+          message: 'Importing replaces the annotations in this session.',
+          confirmLabel: 'Replace',
+          destructive: true,
+        });
+        if (!ok) return;
+      }
+      // markDirty: imported annotations must persist as drafts too.
+      session.seedAnnotations(imported, true);
+      toast.success('Annotations imported');
+    } catch {
+      toast.error("Couldn't import that file.");
     }
   };
 
@@ -298,20 +475,29 @@ export default function AnnotateIndexScreen() {
       <Stack.Screen
         options={{
           title: session.doc?.name ?? 'Annotate',
-          headerRight: () =>
-            session.annotatedPageCount > 0 ? (
-              <Pressable
-                onPress={() => void save()}
-                accessibilityRole="button"
-                accessibilityLabel="Save annotated copy"
-                className="flex-row items-center gap-1 rounded-full px-3 py-1.5"
-                style={{ backgroundColor: withAlpha(colors.primary, 0.12) }}>
-                <Check size={16} color={colors.primary} />
-                <Text variant="body-sm" className="font-semibold" style={{ color: colors.primary }}>
-                  Save
-                </Text>
-              </Pressable>
-            ) : null,
+          headerRight: () => (
+            <View className="flex-row items-center">
+              {session.annotatedPageCount > 0 ? (
+                <Pressable
+                  onPress={() => void save()}
+                  accessibilityRole="button"
+                  accessibilityLabel="Save annotated copy"
+                  className="flex-row items-center gap-1 rounded-full px-3 py-1.5"
+                  style={{ backgroundColor: withAlpha(colors.primary, 0.12) }}>
+                  <Check size={16} color={colors.primary} />
+                  <Text variant="body-sm" className="font-semibold" style={{ color: colors.primary }}>
+                    Save
+                  </Text>
+                </Pressable>
+              ) : null}
+              <IconButton
+                icon={MoreVertical}
+                label="Annotation actions"
+                size="sm"
+                onPress={() => setMenuOpen(true)}
+              />
+            </View>
+          ),
         }}
       />
       <FlatList
@@ -343,6 +529,32 @@ export default function AnnotateIndexScreen() {
             </Pressable>
           );
         }}
+      />
+
+      <SaveModeSheet
+        visible={saveSheetOpen}
+        onClose={() => setSaveSheetOpen(false)}
+        onPick={onPickMode}
+        annotateBlocked={annotateBlocked}
+        hasNotes={anyOfKind('note')}
+      />
+
+      <ActionSheet
+        visible={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        title="Annotations"
+        actions={[
+          ...(session.doc?.fileType === 'pdf'
+            ? [
+                {
+                  label: 'Export as XFDF (Acrobat)',
+                  onPress: () => void exportAnnotations('xfdf'),
+                },
+              ]
+            : []),
+          { label: 'Export as JSON', onPress: () => void exportAnnotations('json') },
+          { label: 'Import annotations…', onPress: () => void importAnnotations() },
+        ]}
       />
     </View>
   );

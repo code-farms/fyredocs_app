@@ -133,7 +133,9 @@ export const TEXT_ASPECT = 0.55;
 export const DEFAULT_SIGNATURE_W = 0.3;
 
 let counter = 0;
-/** Session-unique id — annotations never leave the device unserialized. */
+/** Annotation id. Since Phase 15 these persist (draft rows, `/NM` keys in
+ *  saved PDFs, exports) — the timestamp prefix keeps them unique across
+ *  sessions; the counter keeps them unique within one. */
 export const annotationId = (): string => {
   counter += 1;
   return `a${Date.now().toString(36)}-${counter}`;

@@ -298,6 +298,13 @@ describe('schema', () => {
     expect(MIGRATIONS[3]).toContain('ALTER TABLE documents ADD COLUMN synced_at INTEGER');
   });
 
+  it('migration 6 adds annotation drafts', () => {
+    const ddl = MIGRATIONS[5];
+    expect(ddl).toContain('CREATE TABLE document_annotations');
+    expect(ddl).toContain('PRIMARY KEY (doc_id, page)');
+    expect(ddl).toContain('ON DELETE CASCADE');
+  });
+
   it('migration 5 adds reading state + bookmarks', () => {
     const ddl = MIGRATIONS[4];
     expect(ddl).toContain('ALTER TABLE documents ADD COLUMN last_read_page INTEGER');

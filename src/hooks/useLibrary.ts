@@ -72,6 +72,15 @@ export const useBookmarks = (docId: string) =>
     ...LOCAL,
   });
 
+/** Pages with unsaved annotation drafts (Phase 15) — the detail badge. */
+export const useAnnotatedPageCount = (docId: string) =>
+  useQuery({
+    queryKey: ['library', 'annotations', docId],
+    queryFn: () => store.countAnnotatedPages(docId),
+    enabled: docId.length > 0,
+    ...LOCAL,
+  });
+
 /** FTS5 search over extracted text — the "Found in text" section in Files. */
 export const useTextSearch = (q: string, enabled = true) =>
   useQuery({
@@ -227,6 +236,12 @@ export const useLibraryMutations = () => {
       mutationFn: ({ id }: { id: string; docId: string }) => store.deleteBookmark(id),
       onSuccess: (_d, vars) =>
         void qc.invalidateQueries({ queryKey: ['library', 'bookmarks', vars.docId] }),
+      ...LOCAL,
+    }),
+    discardAnnotations: useMutation({
+      mutationFn: (docId: string) => store.deleteDocumentAnnotations(docId),
+      onSuccess: (_d, docId) =>
+        void qc.invalidateQueries({ queryKey: ['library', 'annotations', docId] }),
       ...LOCAL,
     }),
     setLastRead: useMutation({

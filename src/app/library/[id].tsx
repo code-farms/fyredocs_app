@@ -25,12 +25,14 @@ import { isFlagEnabled } from '@/lib/flags';
 import { canOpenInViewer, openDocument } from '@/lib/openDocument';
 
 import {
+  useAnnotatedPageCount,
   useDocumentTagIds,
   useLibraryMutations,
   useLocalDocument,
   useLocalFolders,
   useLocalTags,
 } from '@/hooks/useLibrary';
+import { confirm } from '@/components/ui/ConfirmSheet';
 import { toAbsoluteUri } from '@/lib/library/files';
 import { folderPath } from '@/lib/library/queryBuilder';
 import { shareLocalFile } from '@/lib/download';
@@ -106,6 +108,7 @@ export default function LibraryDocumentScreen() {
   const tags = useLocalTags();
   const folders = useLocalFolders();
   const mut = useLibraryMutations();
+  const draftPages = useAnnotatedPageCount(id ?? '');
 
   const [renameOpen, setRenameOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -300,6 +303,30 @@ export default function LibraryDocumentScreen() {
                   router.push({ pathname: '/annotate', params: { docId: document.id } })
                 }
               />
+              {(draftPages.data ?? 0) > 0 ? (
+                <View className="mt-1.5 flex-row items-center justify-between px-1">
+                  <Text variant="caption" tone="muted">
+                    {draftPages.data === 1
+                      ? '1 page has unsaved markup'
+                      : `${draftPages.data} pages have unsaved markup`}
+                  </Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Discard unsaved markup"
+                    onPress={() =>
+                      void confirm({
+                        title: 'Discard unsaved markup?',
+                        message: 'Deletes the annotation drafts on this document. Saved copies are not affected.',
+                        confirmLabel: 'Discard',
+                        destructive: true,
+                      }).then((ok) => ok && mut.discardAnnotations.mutate(document.id))
+                    }>
+                    <Text variant="caption" className="font-semibold" style={{ color: colors.destructive }}>
+                      Discard
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
             </View>
           ) : null}
           {document.fileType === 'pdf' && isFlagEnabled('onDevicePdfWriter') ? (

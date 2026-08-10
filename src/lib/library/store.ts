@@ -229,6 +229,12 @@ export const duplicateDocument = async (id: string): Promise<LocalDocument | nul
       [newId(), copyId, b.page, b.name, b.createdAt]
     );
   }
+  // Annotation drafts follow the copy (composite PK — no ids to mint).
+  await getDb().runAsync(
+    `INSERT INTO document_annotations (doc_id, page, data, updated_at)
+     SELECT ?, page, data, ? FROM document_annotations WHERE doc_id = ?`,
+    [copyId, now, id]
+  );
   return getDocument(copyId);
 };
 
@@ -383,6 +389,60 @@ export const renameBookmark = async (id: string, name: string): Promise<void> =>
 export const deleteBookmark = async (id: string): Promise<void> => {
   await ready();
   await getDb().runAsync('DELETE FROM document_bookmarks WHERE id = ?', [id]);
+};
+
+// ─── Annotation drafts (Phase 15) ────────────────────────────────────────────
+// Blob-level only: the library layer stays ignorant of the annotate model —
+// the typed codec lives in src/lib/annotate (annotationsJson + drafts).
+// Like reading state, draft writes never bump documents.updated_at: working
+// state must not re-dirty backup or churn the date sort.
+
+export const listAnnotationRows = async (
+  docId: string
+): Promise<{ page: number; data: string }[]> => {
+  await ready();
+  return getDb().getAllAsync<{ page: number; data: string }>(
+    'SELECT page, data FROM document_annotations WHERE doc_id = ? ORDER BY page',
+    [docId]
+  );
+};
+
+export const upsertAnnotationRow = async (
+  docId: string,
+  page: number,
+  data: string
+): Promise<void> => {
+  await ready();
+  await getDb().runAsync(
+    `INSERT INTO document_annotations (doc_id, page, data, updated_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(doc_id, page) DO UPDATE SET data = excluded.data,
+       updated_at = excluded.updated_at`,
+    [docId, page, data, Date.now()]
+  );
+};
+
+export const deleteAnnotationRow = async (docId: string, page: number): Promise<void> => {
+  await ready();
+  await getDb().runAsync('DELETE FROM document_annotations WHERE doc_id = ? AND page = ?', [
+    docId,
+    page,
+  ]);
+};
+
+export const deleteDocumentAnnotations = async (docId: string): Promise<void> => {
+  await ready();
+  await getDb().runAsync('DELETE FROM document_annotations WHERE doc_id = ?', [docId]);
+};
+
+/** Pages with unsaved markup — the detail screen's draft badge. */
+export const countAnnotatedPages = async (docId: string): Promise<number> => {
+  await ready();
+  const row = await getDb().getFirstAsync<{ n: number }>(
+    'SELECT COUNT(*) AS n FROM document_annotations WHERE doc_id = ?',
+    [docId]
+  );
+  return row?.n ?? 0;
 };
 
 export const touchLastOpened = async (id: string): Promise<void> => {

@@ -60,12 +60,13 @@ export const writeBytesFile = (relPath: string, bytes: Uint8Array): number => {
   return dest.size ?? 0;
 };
 
-/** Writes bytes to a CACHE file and returns its file:// uri — for outputs
- *  that need a real file but must NOT land in docs/ (sweepOrphans reclaims
- *  anything there without a row), e.g. the password-protect upload leg. */
-export const writeTempCacheFile = (name: string, bytes: Uint8Array): string => {
+/** Writes bytes (or UTF-8 text) to a CACHE file and returns its file://
+ *  uri — for outputs that need a real file but must NOT land in docs/
+ *  (sweepOrphans reclaims anything there without a row): the
+ *  password-protect upload leg, XFDF/JSON annotation exports. */
+export const writeTempCacheFile = (name: string, content: Uint8Array | string): string => {
   const file = new File(Paths.cache, name);
-  file.write(bytes);
+  file.write(content);
   return file.uri;
 };
 

@@ -112,6 +112,21 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_bookmarks_doc ON document_bookmarks(doc_id);
   `,
+  // v5 → v6: annotation drafts (Phase 15). One JSON blob per (doc, page) —
+  // the annotate session hydrates from these and debounce-writes on every
+  // commit, so backgrounding the app no longer loses markup. Draft writes
+  // never bump documents.updated_at (the last_read rationale: working state
+  // must not re-dirty backup or churn the date sort). The composite PK makes
+  // upsert natural and lets duplicateDocument copy with one INSERT..SELECT.
+  `
+  CREATE TABLE document_annotations (
+    doc_id     TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    page       INTEGER NOT NULL,
+    data       TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (doc_id, page)
+  );
+  `,
 ];
 
 export const LATEST_VERSION = MIGRATIONS.length;
