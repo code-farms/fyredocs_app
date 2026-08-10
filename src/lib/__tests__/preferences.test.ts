@@ -4,7 +4,7 @@
  * with both consumers, and lockout math is time-boxed.
  */
 
-import { captureJpegQuality, DEFAULT_PREFERENCES, mergePreferences } from '../preferences';
+import { captureJpegQuality, DEFAULT_PREFERENCES, mergePreferences, ttsRateValue } from '../preferences';
 import { nextLockoutMs } from '../lockout';
 
 // jest hoists mock calls above imports; the require inside the factory is
@@ -41,6 +41,23 @@ describe('mergePreferences', () => {
     expect(merged.secureDelete).toBe(true);
     expect(merged.ocrLanguage).toBe('eng');
     expect(merged.cameraQuality).toBe('high');
+  });
+
+  it('re-validates the ttsRate enum; ttsVoice is any string', () => {
+    const merged = mergePreferences({ ttsRate: '9.0', ttsVoice: 'com.apple.voice.samantha' });
+    expect(merged.ttsRate).toBe('1.0');
+    expect(merged.ttsVoice).toBe('com.apple.voice.samantha');
+    expect(mergePreferences({ ttsRate: '1.25' }).ttsRate).toBe('1.25');
+    expect(mergePreferences({}).ttsVoice).toBe('');
+  });
+});
+
+describe('ttsRateValue', () => {
+  it('maps every tier to its numeric engine rate', () => {
+    expect(ttsRateValue('0.75')).toBe(0.75);
+    expect(ttsRateValue('1.0')).toBe(1);
+    expect(ttsRateValue('1.25')).toBe(1.25);
+    expect(ttsRateValue('1.5')).toBe(1.5);
   });
 });
 

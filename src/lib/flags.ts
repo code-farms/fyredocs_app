@@ -30,6 +30,9 @@ export interface FeatureFlags {
   /** Entitlement STUB — there is no billing integration and no plan gate;
    *  isEntitled() reads this flag, honestly. Nothing is gated today. */
   premiumFeatures: boolean;
+  /** Kill switch for Phase 13 read-aloud (gated on `speechAvailable` AND
+   *  this flag — the standard capability+flag pair). */
+  readAloud: boolean;
 }
 
 export const DEFAULT_FLAGS: FeatureFlags = {
@@ -37,6 +40,7 @@ export const DEFAULT_FLAGS: FeatureFlags = {
   cloudBackup: true,
   shareLinks: true,
   premiumFeatures: true,
+  readAloud: true,
 };
 
 export type FlagName = keyof FeatureFlags;

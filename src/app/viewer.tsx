@@ -2,12 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Image, Pressable, useWindowDimensions, View, type ViewToken } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Bookmark, BookmarkCheck, ChevronLeft, Info, Search, Settings2 } from 'lucide-react-native';
+import { Bookmark, BookmarkCheck, ChevronLeft, Info, Search, Settings2, Volume2 } from 'lucide-react-native';
 
 import { usePreferences } from '@/context/PreferencesContext';
-import { useBookmarks, useLibraryMutations, useLocalDocument } from '@/hooks/useLibrary';
+import { useBookmarks, useDocumentText, useLibraryMutations, useLocalDocument } from '@/hooks/useLibrary';
+import { useReadAloud } from '@/hooks/useReadAloud';
 import { brightnessControlAvailable, restoreSystemBrightness, setBrightness } from '@/lib/brightness';
 import { isFlagEnabled } from '@/lib/flags';
+import { ttsRateValue, type Preferences } from '@/lib/preferences';
+import { speechAvailable } from '@/lib/speech';
 import { toAbsoluteUri } from '@/lib/library/files';
 import {
   closePdf,
@@ -28,6 +31,7 @@ import { PromptModal } from '@/components/ui/PromptModal';
 import { Segmented } from '@/components/ui/Segmented';
 import { Text } from '@/components/ui/Typography';
 import { BookmarksSheet } from '@/components/viewer/BookmarksSheet';
+import { ReadAloudBar } from '@/components/viewer/ReadAloudBar';
 import { ViewerPage } from '@/components/viewer/ViewerPage';
 import { ViewerSearchBar } from '@/components/viewer/ViewerSearchBar';
 import { ZoomablePage } from '@/components/viewer/ZoomablePage';
@@ -74,6 +78,11 @@ export default function ViewerScreen() {
   const [marksOpen, setMarksOpen] = useState(false);
   const [flashPage, setFlashPage] = useState<number | null>(null);
   const [brightnessTier, setBrightnessTier] = useState<'system' | '35' | '65' | '100'>('system');
+  const [ttsOpen, setTtsOpen] = useState(false);
+  // Session-local read-aloud overrides, seeded from prefs (the brightness
+  // pattern) — Settings owns the defaults.
+  const [ttsRate, setTtsRate] = useState<Preferences['ttsRate']>(prefs.ttsRate);
+  const [ttsVoice, setTtsVoice] = useState(prefs.ttsVoice);
 
   const listRef = useRef<FlatList<number>>(null);
   const startedRef = useRef(false);
@@ -87,6 +96,18 @@ export default function ViewerScreen() {
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const bookmarks = useBookmarks(docId ?? '');
+  const docText = useDocumentText(docId ?? '');
+
+  const readAloudEnabled = !!docId && speechAvailable && isFlagEnabled('readAloud');
+  const readAloud = useReadAloud({
+    content: docText.data?.content ?? null,
+    pageCount,
+    rate: ttsRateValue(ttsRate),
+    voice: ttsVoice,
+    // Auto-advance follows its own position; the persistent page border
+    // (below) marks the TTS page, so no flash on top of it.
+    onPageChange: (page) => jumpTo(page),
+  });
 
   const isPdf = doc.data?.fileType === 'pdf';
 
@@ -285,6 +306,11 @@ export default function ViewerScreen() {
     }
   };
 
+  const closeTts = () => {
+    readAloud.stop();
+    setTtsOpen(false);
+  };
+
   const applyBrightness = (tier: typeof brightnessTier) => {
     setBrightnessTier(tier);
     if (tier === 'system') void restoreSystemBrightness();
@@ -368,14 +394,21 @@ export default function ViewerScreen() {
             style={{
               width: cellW,
               height: cellH,
-              ...(flashPage === index ? { borderWidth: 2, borderColor: colors.primary } : null),
+              // Flash on search/bookmark jumps; persistent while read-aloud
+              // is on this page (the page-level "sentence-follow" highlight).
+              ...(flashPage === index ||
+              (ttsOpen && readAloud.status !== 'idle' && readAloud.position.page === index)
+                ? { borderWidth: 2, borderColor: colors.primary }
+                : null),
             }}
             className="items-center justify-center">
             <ZoomablePage
               width={pageW}
               height={pageH}
               resetSignal={resetTick}
-              onSingleTap={() => setChromeVisible((v) => !v)}
+              onSingleTap={() =>
+                ttsOpen ? readAloud.playFrom(index) : setChromeVisible((v) => !v)
+              }
               onZoomedChange={setZoomed}
               onZoomSettle={(scale) => {
                 if (isPdf && scale > 1.3) {
@@ -424,6 +457,15 @@ export default function ViewerScreen() {
                   onPress={() => setSearchOpen((v) => !v)}
                 />
               ) : null}
+              {readAloudEnabled ? (
+                <IconButton
+                  icon={Volume2}
+                  label="Read aloud"
+                  size="sm"
+                  color={ttsOpen ? colors.primary : undefined}
+                  onPress={() => (ttsOpen ? closeTts() : setTtsOpen(true))}
+                />
+              ) : null}
               {docId ? (
                 <IconButton
                   icon={currentBookmark ? BookmarkCheck : Bookmark}
@@ -454,8 +496,8 @@ export default function ViewerScreen() {
             ) : null}
           </View>
 
-          {/* Thumbnail rail */}
-          {isPdf && pageCount > 1 ? (
+          {/* Thumbnail rail — the read-aloud dock takes its slot while open */}
+          {isPdf && pageCount > 1 && !ttsOpen ? (
             <View
               className="absolute bottom-0 left-0 right-0 pb-8 pt-2"
               style={{ backgroundColor: withAlpha(colors.background, 0.92) }}>
@@ -480,6 +522,27 @@ export default function ViewerScreen() {
             </View>
           ) : null}
         </>
+      ) : null}
+
+      {/* Outside the chrome conditional: scrolling must not dismiss the
+          transport controls mid-listen. */}
+      {ttsOpen && docId ? (
+        <ReadAloudBar
+          docId={docId}
+          hasText={!!docText.data?.content}
+          status={readAloud.status}
+          position={readAloud.position}
+          sentenceCount={readAloud.sentenceCountFor(readAloud.position.page)}
+          rate={ttsRate}
+          onRateChange={setTtsRate}
+          voice={ttsVoice}
+          onVoiceChange={setTtsVoice}
+          onPlay={() => readAloud.playFrom(currentPage)}
+          onPause={readAloud.pause}
+          onResume={readAloud.resume}
+          onStop={readAloud.stop}
+          onClose={closeTts}
+        />
       ) : null}
 
       {doc.data ? (

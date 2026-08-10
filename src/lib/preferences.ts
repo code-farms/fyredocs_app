@@ -36,6 +36,11 @@ export interface Preferences {
   viewerMode: 'scroll' | 'paged';
   /** Viewer page theme (Phase 11) — rendered via a Skia color matrix. */
   viewerTheme: 'normal' | 'night' | 'sepia';
+  /** Default read-aloud voice identifier (Phase 13); '' = system default.
+   *  Free string — voice ids are device-enumerated, not statically known. */
+  ttsVoice: string;
+  /** Default read-aloud speed tier (Phase 13). */
+  ttsRate: '0.75' | '1.0' | '1.25' | '1.5';
 }
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -51,6 +56,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   backupFrequency: 'off',
   viewerMode: 'scroll',
   viewerTheme: 'normal',
+  ttsVoice: '',
+  ttsRate: '1.0',
 };
 
 /** Merges a stored (possibly older/partial/corrupt) blob over the defaults —
@@ -58,6 +65,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
 const BACKUP_FREQUENCIES = new Set(['off', 'daily', 'weekly']);
 const VIEWER_MODES = new Set(['scroll', 'paged']);
 const VIEWER_THEMES = new Set(['normal', 'night', 'sepia']);
+const TTS_RATES = new Set(['0.75', '1.0', '1.25', '1.5']);
 
 export const mergePreferences = (raw: unknown): Preferences => {
   if (typeof raw !== 'object' || raw === null) return { ...DEFAULT_PREFERENCES };
@@ -80,6 +88,9 @@ export const mergePreferences = (raw: unknown): Preferences => {
   if (!VIEWER_THEMES.has(out.viewerTheme as string)) {
     out.viewerTheme = DEFAULT_PREFERENCES.viewerTheme;
   }
+  if (!TTS_RATES.has(out.ttsRate as string)) {
+    out.ttsRate = DEFAULT_PREFERENCES.ttsRate;
+  }
   return out as unknown as Preferences;
 };
 
@@ -96,6 +107,11 @@ export const captureJpegQuality = (tier: Preferences['cameraQuality']): number =
       return 0.92;
   }
 };
+
+/** Numeric engine rate per read-aloud speed tier — the one conversion point
+ *  (the captureJpegQuality pattern), shared by the viewer bar and the voice
+ *  sample in settings. */
+export const ttsRateValue = (tier: Preferences['ttsRate']): number => Number(tier);
 
 let snapshot: Preferences = { ...DEFAULT_PREFERENCES };
 

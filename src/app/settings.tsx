@@ -12,8 +12,10 @@ import { usePreferences } from '@/context/PreferencesContext';
 import { useAuth } from '@/auth/authContext';
 import { clearAppSecret, getSecretKind, type AppSecretKind } from '@/lib/appLockStore';
 import { FILTER_LABELS, FILTER_ORDER, type FilterId } from '@/lib/scanner/filters';
+import { ttsRateValue } from '@/lib/preferences';
 import { skiaAvailable } from '@/lib/scanner/enhanceEngine';
 import { visionCameraAvailable } from '@/lib/scanner/vision';
+import { getVoices, speechAvailable } from '@/lib/speech';
 import { toast } from '@/lib/toast';
 import { useColors, withAlpha } from '@/theme/colors';
 import { BottomSheet } from '@/components/ui/BottomSheet';
@@ -27,6 +29,7 @@ import { PinSetupSheet } from '@/components/settings/PinSetupSheet';
 import { SettingsRow, SettingsSection, SettingsSwitchRow } from '@/components/settings/SettingsRow';
 import { ThemeRow } from '@/components/settings/ThemeRow';
 import { requireUnlock } from '@/components/settings/UnlockHost';
+import { VoicePickerSheet } from '@/components/settings/VoicePickerSheet';
 
 /**
  * Settings hub — every app preference lives here, grouped in sections
@@ -108,6 +111,53 @@ const PinRow = () => {
             setKind(saved);
             setSetupOpen(false);
           }}
+        />
+      ) : null}
+    </>
+  );
+};
+
+/** Default read-aloud voice (Phase 13): row shows the resolved voice NAME
+ *  (identifiers are device-enumerated, so the lookup is async). */
+const TtsVoiceRow = () => {
+  const { prefs, setPref } = usePreferences();
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [voiceName, setVoiceName] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const t = setTimeout(() => {
+      if (!prefs.ttsVoice) {
+        setVoiceName(null);
+        return;
+      }
+      void getVoices().then((voices) => {
+        if (cancelled) return;
+        setVoiceName(voices.find((v) => v.identifier === prefs.ttsVoice)?.name ?? prefs.ttsVoice);
+      });
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [prefs.ttsVoice]);
+
+  return (
+    <>
+      <SettingsRow
+        label="Voice"
+        caption="Tap a voice in the list to hear a sample."
+        value={prefs.ttsVoice ? (voiceName ?? '…') : 'System default'}
+        onPress={() => setPickerOpen(true)}
+        last
+      />
+      {pickerOpen ? (
+        <VoicePickerSheet
+          visible
+          onClose={() => setPickerOpen(false)}
+          selected={prefs.ttsVoice}
+          onSelect={(id) => setPref('ttsVoice', id)}
+          sampleRate={ttsRateValue(prefs.ttsRate)}
         />
       ) : null}
     </>
@@ -283,6 +333,26 @@ export default function SettingsScreen() {
           <ThemeRow />
         </Card>
       </SettingsSection>
+
+      {speechAvailable ? (
+        <SettingsSection title="Read aloud">
+          <Card className="py-0">
+            <PickerBlock
+              label="Reading speed"
+              caption="Default for the reader's read-aloud controls."
+              value={prefs.ttsRate}
+              onChange={(v) => setPref('ttsRate', v)}
+              options={[
+                { label: '0.75×', value: '0.75' },
+                { label: '1×', value: '1.0' },
+                { label: '1.25×', value: '1.25' },
+                { label: '1.5×', value: '1.5' },
+              ]}
+            />
+            <TtsVoiceRow />
+          </Card>
+        </SettingsSection>
+      ) : null}
 
       <SettingsSection title="Notifications">
         <Card className="py-0">
