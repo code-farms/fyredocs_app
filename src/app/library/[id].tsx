@@ -7,6 +7,7 @@ import {
   BookOpen,
   CloudUpload,
   Image as ImageIcon,
+  LayoutGrid,
   Link2,
   Mail,
   PenLine,
@@ -297,6 +298,18 @@ export default function LibraryDocumentScreen() {
                 icon={<PenLine size={16} color={colors.primary} />}
                 onPress={() =>
                   router.push({ pathname: '/annotate', params: { docId: document.id } })
+                }
+              />
+            </View>
+          ) : null}
+          {document.fileType === 'pdf' && isFlagEnabled('onDevicePdfWriter') ? (
+            <View className="mt-3">
+              <Button
+                title="Edit pages"
+                variant="outline"
+                icon={<LayoutGrid size={16} color={colors.primary} />}
+                onPress={() =>
+                  router.push({ pathname: '/library/edit-pages', params: { docId: document.id } })
                 }
               />
             </View>

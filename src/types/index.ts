@@ -108,7 +108,8 @@ export type OptionsPanelId =
   | 'metadata'
   | 'image-export'
   | 'sign'
-  | 'convert-info';
+  | 'convert-info'
+  | 'image-to-pdf';
 
 export interface ToolDefinition {
   id: ToolId;
@@ -301,6 +302,25 @@ export interface ScanToPdfOptions {
   pages?: ScanPageOptions[];
 }
 
+/**
+ * On-device image-to-pdf options (Phase 14). Deliberately its OWN shape,
+ * NEVER sent to the server: the wire payload for image-to-pdf stays
+ * undefined (normalizeOptions), and `legal`/orientation/quality don't exist
+ * in the backend's page-size enum (auto/a4/letter/id), which must not
+ * change. The optional password chains to the backend password-protect job
+ * (pdf-lib cannot encrypt).
+ */
+export interface ImageToPdfOptions {
+  pageSize?: 'auto' | 'a4' | 'letter' | 'legal';
+  /** Only applies with a fixed pageSize (same rule as scan-to-pdf). */
+  margin?: 'none' | 'small' | 'normal' | 'large';
+  orientation?: 'auto' | 'portrait' | 'landscape';
+  /** JPEG re-encode tier for photos; PNGs stay lossless. */
+  quality?: 'standard' | 'high' | 'max';
+  password?: string;
+  confirmPassword?: string;
+}
+
 export interface UnlockPdfOptions {
   password: string;
 }
@@ -349,6 +369,7 @@ export type ToolOptions =
   | RemovePagesOptions
   | ExtractPagesOptions
   | ScanToPdfOptions
+  | ImageToPdfOptions
   | UnlockPdfOptions
   | AddPageNumbersOptions
   | SignPdfOptions

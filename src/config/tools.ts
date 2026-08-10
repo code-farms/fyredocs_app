@@ -377,7 +377,10 @@ export const TOOLS: Record<ToolId, ToolDefinition> = {
     navLabel: 'JPG to PDF',
     keywords: ['jpg', 'jpeg', 'png', 'picture', 'photo'],
     outputFormat: 'pdf',
-    optionsPanel: 'convert-info',
+    // Phase 14: options are consumed ON-DEVICE (pdf-lib build); the server
+    // path takes no options and its payload stays undefined.
+    optionsPanel: 'image-to-pdf',
+    defaultOptions: { pageSize: 'auto', margin: 'none', orientation: 'auto', quality: 'high' },
     popular: true,
   },
   'powerpoint-to-pdf': {

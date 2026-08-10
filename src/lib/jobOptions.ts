@@ -104,9 +104,14 @@ export const normalizeOptions = (toolId: ToolId, options: ToolOptions) => {
       };
     }
     case 'password-protect': {
-      const password = (options as { password?: string }).password;
-      if (!password) throw new Error('Password is required.');
-      return { password };
+      const opts = options as { password?: string; confirmPassword?: string };
+      if (!opts.password) throw new Error('Password is required.');
+      // The panel collects a confirmation — when present it must match
+      // (it was silently ignored before Phase 14).
+      if (opts.confirmPassword !== undefined && opts.confirmPassword !== opts.password) {
+        throw new Error("Passwords don't match.");
+      }
+      return { password: opts.password };
     }
     case 'unlock-pdf': {
       const password = (options as { password?: string }).password;

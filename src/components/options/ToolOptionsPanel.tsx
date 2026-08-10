@@ -3,6 +3,7 @@ import { Image, Switch, Text, View } from 'react-native';
 
 import { ToolDefinition } from '@/types';
 import { signatureDataUrl, type SavedSignature } from '@/lib/annotate/signatures';
+import { isFlagEnabled } from '@/lib/flags';
 import { toAbsoluteUri } from '@/lib/library/files';
 import { toast } from '@/lib/toast';
 import { HUD } from '@/theme/colors';
@@ -21,6 +22,16 @@ interface Props {
 
 const Label = ({ children }: { children: string }) => (
   <Text className="mb-2 mt-4 text-sm font-medium text-foreground">{children}</Text>
+);
+
+/** The inert converter body — shared by 'convert-info' and the flag-off
+ *  fallback of 'image-to-pdf' (a killed writer must also kill its options). */
+const ConvertInfo = ({ tool }: { tool: ToolDefinition }) => (
+  <View className="mt-2 rounded-xl bg-muted p-3">
+    <Text className="text-sm text-muted-foreground">
+      Output format: {tool.outputFormat?.toUpperCase() ?? 'PDF'}. No extra options needed.
+    </Text>
+  </View>
 );
 
 /**
@@ -364,13 +375,84 @@ export const ToolOptionsPanel = ({ tool, value, onChange }: Props) => {
       );
 
     case 'convert-info':
+      return <ConvertInfo tool={tool} />;
+
+    // Phase 14: consumed ON-DEVICE by the tool screen's pdf-lib build — these
+    // keys never reach the server (normalizeOptions returns undefined for
+    // image-to-pdf). Flag off → the writer is dead, so its options hide too.
+    case 'image-to-pdf': {
+      if (!isFlagEnabled('onDevicePdfWriter')) return <ConvertInfo tool={tool} />;
       return (
-        <View className="mt-2 rounded-xl bg-muted p-3">
-          <Text className="text-sm text-muted-foreground">
-            Output format: {tool.outputFormat?.toUpperCase() ?? 'PDF'}. No extra options needed.
+        <View>
+          <Label>Page size</Label>
+          <Segmented
+            value={(value.pageSize as string) ?? 'auto'}
+            onChange={(v) => set({ pageSize: v })}
+            options={[
+              { label: 'Auto', value: 'auto' },
+              { label: 'A4', value: 'a4' },
+              { label: 'Letter', value: 'letter' },
+              { label: 'Legal', value: 'legal' },
+            ]}
+          />
+          <Label>Margins (needs a fixed page size)</Label>
+          <Segmented
+            value={(value.margin as string) ?? 'none'}
+            onChange={(v) => set({ margin: v })}
+            options={[
+              { label: 'None', value: 'none' },
+              { label: 'Small', value: 'small' },
+              { label: 'Normal', value: 'normal' },
+              { label: 'Large', value: 'large' },
+            ]}
+          />
+          <Label>Orientation</Label>
+          <Segmented
+            value={(value.orientation as string) ?? 'auto'}
+            onChange={(v) => set({ orientation: v })}
+            options={[
+              { label: 'Auto', value: 'auto' },
+              { label: 'Portrait', value: 'portrait' },
+              { label: 'Landscape', value: 'landscape' },
+            ]}
+          />
+          <Label>Image quality</Label>
+          <Segmented
+            value={(value.quality as string) ?? 'high'}
+            onChange={(v) => set({ quality: v })}
+            options={[
+              { label: 'Standard', value: 'standard' },
+              { label: 'High', value: 'high' },
+              { label: 'Maximum', value: 'max' },
+            ]}
+          />
+          <Text className="mt-2 text-xs text-muted-foreground">
+            Built on this device — works offline. Quality applies to photos; PNGs are kept
+            lossless.
           </Text>
+          <Label>Password (optional)</Label>
+          <Input
+            value={(value.password as string) ?? ''}
+            onChangeText={(t) => set({ password: t })}
+            secureTextEntry
+            placeholder="No password"
+          />
+          {(value.password as string) ? (
+            <>
+              <Label>Confirm password</Label>
+              <Input
+                value={(value.confirmPassword as string) ?? ''}
+                onChangeText={(t) => set({ confirmPassword: t })}
+                secureTextEntry
+              />
+              <Text className="mt-2 text-xs text-muted-foreground">
+                Adding a password uses the server — it needs a connection.
+              </Text>
+            </>
+          ) : null}
         </View>
       );
+    }
 
     default:
       if (tool.bespoke) {

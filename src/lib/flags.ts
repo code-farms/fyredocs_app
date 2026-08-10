@@ -33,6 +33,10 @@ export interface FeatureFlags {
   /** Kill switch for Phase 13 read-aloud (gated on `speechAvailable` AND
    *  this flag — the standard capability+flag pair). */
   readAloud: boolean;
+  /** Kill switch for the Phase 14 on-device PDF writer (page editor +
+   *  offline image-to-pdf). pdf-lib is pure JS, so the capability half of
+   *  the usual pair is vacuous — this flag alone gates the feature. */
+  onDevicePdfWriter: boolean;
 }
 
 export const DEFAULT_FLAGS: FeatureFlags = {
@@ -41,6 +45,7 @@ export const DEFAULT_FLAGS: FeatureFlags = {
   shareLinks: true,
   premiumFeatures: true,
   readAloud: true,
+  onDevicePdfWriter: true,
 };
 
 export type FlagName = keyof FeatureFlags;

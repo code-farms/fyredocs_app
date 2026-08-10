@@ -10,7 +10,7 @@
 import { findDocumentByJob, updateDocument as updateServerDocument, type ApiDocument } from '@/api/documentsApi';
 import type { JobResult } from '@/types';
 
-import { copyIntoLibrary, docRelPath, downloadToLibrary, writeTextFile } from './files';
+import { copyIntoLibrary, docRelPath, downloadToLibrary, writeBytesFile, writeTextFile } from './files';
 import { fileKindFromName, newId, stripExtension } from './ids';
 import * as store from './store';
 import type { DocumentSource, LocalDocument } from './types';
@@ -69,6 +69,34 @@ export const saveTextToLibrary = async (docName: string, text: string): Promise<
     filePath: relPath,
     source: 'tool',
   });
+};
+
+/**
+ * On-device PDF output (Phase 14): page edits and offline image-to-pdf.
+ * Same contract as saveTextToLibrary — bytes land before the row inserts,
+ * source 'tool' with a null jobId marks "made by the app from existing
+ * content". The fresh row's page_count is NULL, so setPageCount's
+ * only-when-NULL guard always applies here.
+ */
+export const savePdfToLibrary = async (
+  docName: string,
+  bytes: Uint8Array,
+  opts?: { pageCount?: number }
+): Promise<LocalDocument> => {
+  const id = newId();
+  const relPath = docRelPath(id, 'pdf');
+  const size = writeBytesFile(relPath, bytes);
+  const doc = await store.createDocument({
+    id,
+    name: docName.trim() || 'Document',
+    fileType: 'pdf',
+    mimeType: 'application/pdf',
+    fileSize: size || bytes.byteLength,
+    filePath: relPath,
+    source: 'tool',
+  });
+  if (opts?.pageCount) await store.setPageCount(id, opts.pageCount);
+  return doc;
 };
 
 /**

@@ -6,7 +6,7 @@ import { CheckCircle2, Download, FileText, UploadCloud, X } from 'lucide-react-n
 
 import { getPopularTools, getToolById } from '@/config/tools';
 import { getNavGroupMeta } from '@/config/navigation';
-import { PickedFile, ToolId, ToolOptions } from '@/types';
+import { ImageToPdfOptions, PickedFile, ToolId, ToolOptions } from '@/types';
 import { ToolIcon } from '@/components/ToolIcon';
 import { ToolStepper } from '@/components/tools/ToolStepper';
 import { Button } from '@/components/ui/Button';
@@ -16,9 +16,12 @@ import { ToolOptionsPanel } from '@/components/options/ToolOptionsPanel';
 import { useAuth } from '@/auth/authContext';
 import { useActiveOrg } from '@/context/ActiveOrgContext';
 import { useLocalDocument } from '@/hooks/useLibrary';
-import { toAbsoluteUri } from '@/lib/library/files';
+import { isFlagEnabled } from '@/lib/flags';
+import { toAbsoluteUri, writeTempCacheFile } from '@/lib/library/files';
 import { stripExtension } from '@/lib/library/ids';
-import { linkServerDocument, saveJobResultToLibrary } from '@/lib/library/importers';
+import { linkServerDocument, savePdfToLibrary, saveJobResultToLibrary } from '@/lib/library/importers';
+import { normalizeImageForEmbed } from '@/lib/pdf/imageInput';
+import { buildPdfFromImages, type NormalizedImage } from '@/lib/pdf/writer';
 import { getPreferences } from '@/lib/preferences';
 import { resolveDefaultOptions } from '@/lib/toolDefaults';
 import { captureImage, isImageTool, pickDocuments, pickImages } from '@/lib/filePicker';
@@ -62,6 +65,10 @@ export default function ToolScreen() {
   const [phase, setPhase] = useState<Phase>('select');
   const [downloading, setDownloading] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Phase 14 on-device image-to-pdf: progress + a "no Cancel" marker for the
+  // processing card while pdf-lib builds locally.
+  const [localBuilding, setLocalBuilding] = useState(false);
+  const [localProgress, setLocalProgress] = useState(0);
 
   const upload = useFileUpload();
   const job = useJob({
@@ -135,7 +142,90 @@ export default function ToolScreen() {
 
   const canProceed = files.length >= tool.minFiles && files.length <= tool.maxFiles && !tool.bespoke;
 
+  /**
+   * Phase 14: builds image-to-pdf ON-DEVICE (pdf-lib) — offline, no upload.
+   * Returns true when the request was handled locally; false falls through
+   * to the server path (whose payload carries no options — the backend
+   * contract is unchanged). A password can't be applied on-device (pdf-lib
+   * cannot encrypt): the local bytes chain into the password-protect job.
+   */
+  const runImageToPdfLocally = async (): Promise<boolean> => {
+    const opts = options as ImageToPdfOptions;
+    const password = (opts.password ?? '').trim();
+    if (password && (opts.confirmPassword ?? '') !== password) {
+      Alert.alert("Passwords don't match", 'Re-enter the confirmation and try again.');
+      return true; // handled — stay on configure
+    }
+
+    let bytes: Uint8Array;
+    try {
+      setLocalBuilding(true);
+      setLocalProgress(0);
+      setPhase('processing');
+      const images: NormalizedImage[] = [];
+      for (let i = 0; i < files.length; i += 1) {
+        images.push(await normalizeImageForEmbed(files[i].uri, files[i].mimeType, opts.quality ?? 'high'));
+        setLocalProgress(Math.round(((i + 1) / files.length) * 50));
+      }
+      bytes = await buildPdfFromImages(
+        images,
+        {
+          pageSize: opts.pageSize ?? 'auto',
+          margin: opts.margin ?? 'none',
+          orientation: opts.orientation ?? 'auto',
+        },
+        (done, total) => setLocalProgress(50 + Math.round((done / total) * 50))
+      );
+    } catch {
+      setLocalBuilding(false);
+      setLocalProgress(0);
+      setPhase('configure');
+      toast.error("Couldn't build on this device — using the server instead.");
+      return false; // fall through to the upload+job path
+    }
+
+    if (!password) {
+      try {
+        const name = stripExtension(files[0]?.name ?? '') || 'Images';
+        const doc = await savePdfToLibrary(name, bytes, { pageCount: files.length });
+        void queryClient.invalidateQueries({ queryKey: ['library'] });
+        toast.success('PDF created on this device');
+        router.replace({ pathname: '/library/[id]', params: { id: doc.id } });
+      } catch {
+        setPhase('configure');
+        toast.error("Couldn't save the PDF — try again.");
+      } finally {
+        setLocalBuilding(false);
+      }
+      return true;
+    }
+
+    // Password chain: local bytes → cache temp (NOT the library docs dir) →
+    // upload → backend password-protect job; the normal phases take over.
+    try {
+      setLocalBuilding(false);
+      setPhase('uploading');
+      const tempUri = writeTempCacheFile(`image-to-pdf-${Date.now()}.pdf`, bytes);
+      const name = `${stripExtension(files[0]?.name ?? '') || 'Images'}.pdf`;
+      const uploadIds = await upload.uploadAll([
+        { uri: tempUri, name, size: bytes.byteLength, mimeType: 'application/pdf' },
+      ]);
+      setPhase('processing');
+      job.createJob('password-protect', uploadIds, { password });
+    } catch (e) {
+      setPhase('configure');
+      Alert.alert(
+        'Upload failed',
+        e instanceof Error ? e.message : 'Adding a password needs a connection — remove it to build offline.'
+      );
+    }
+    return true;
+  };
+
   const runJob = async () => {
+    if (tool.id === 'image-to-pdf' && isFlagEnabled('onDevicePdfWriter')) {
+      if (await runImageToPdfLocally()) return;
+    }
     setPhase('uploading');
     try {
       const uploadIds = await upload.uploadAll(files);
@@ -164,6 +254,8 @@ export default function ToolScreen() {
     job.resetJob();
     setFiles([]);
     setOptions(resolveDefaultOptions(tool, getPreferences()));
+    setLocalBuilding(false);
+    setLocalProgress(0);
     setPhase('select');
   };
 
@@ -287,24 +379,31 @@ export default function ToolScreen() {
           </Card>
         )}
 
-        {/* Processing */}
+        {/* Processing — also hosts the on-device build (no Cancel there:
+            pdf-lib runs to completion in-process) */}
         {phase === 'processing' && (
           <Card className="mt-2">
             <Text className="mb-2 font-semibold text-foreground">
-              {job.job?.progress.currentStep ?? 'Processing'}…
+              {job.job?.progress.currentStep ??
+                (localBuilding ? 'Building PDF on this device' : 'Processing')}
+              …
             </Text>
-            <ProgressBar value={job.job?.progress.percentage ?? 0} color={accent} />
-            <Text className="mt-2 text-sm text-muted-foreground">{job.job?.progress.percentage ?? 0}%</Text>
-            <View className="mt-5">
-              <Button
-                title="Cancel"
-                variant="outline"
-                onPress={() => {
-                  job.cancelJob();
-                  setPhase('select');
-                }}
-              />
-            </View>
+            <ProgressBar value={job.job?.progress.percentage ?? localProgress} color={accent} />
+            <Text className="mt-2 text-sm text-muted-foreground">
+              {job.job?.progress.percentage ?? localProgress}%
+            </Text>
+            {!localBuilding ? (
+              <View className="mt-5">
+                <Button
+                  title="Cancel"
+                  variant="outline"
+                  onPress={() => {
+                    job.cancelJob();
+                    setPhase('select');
+                  }}
+                />
+              </View>
+            ) : null}
           </Card>
         )}
 

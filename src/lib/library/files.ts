@@ -52,6 +52,23 @@ export const writeTextFile = (relPath: string, text: string): number => {
   return dest.size ?? 0;
 };
 
+/** Writes raw bytes into the library tree (Phase 14 on-device PDF writer).
+ *  Returns the byte size on disk. */
+export const writeBytesFile = (relPath: string, bytes: Uint8Array): number => {
+  const dest = fileFor(relPath);
+  dest.write(bytes);
+  return dest.size ?? 0;
+};
+
+/** Writes bytes to a CACHE file and returns its file:// uri — for outputs
+ *  that need a real file but must NOT land in docs/ (sweepOrphans reclaims
+ *  anything there without a row), e.g. the password-protect upload leg. */
+export const writeTempCacheFile = (name: string, bytes: Uint8Array): string => {
+  const file = new File(Paths.cache, name);
+  file.write(bytes);
+  return file.uri;
+};
+
 // Saved signatures (Phase 7) live in a SIBLING of docs/ on purpose:
 // sweepOrphans only walks the docs dir, so signature PNGs — which have no
 // documents row referencing them — are never reclaimed as orphans.

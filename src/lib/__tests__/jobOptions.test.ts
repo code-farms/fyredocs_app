@@ -82,3 +82,26 @@ describe('normalizeOptions: compress', () => {
     expect(norm('compress', { quality: 'high' })).toEqual({ quality: 'high' });
   });
 });
+
+describe('normalizeOptions: image-to-pdf', () => {
+  it('the server payload stays undefined — Phase 14 options are on-device only', () => {
+    expect(norm('image-to-pdf', {})).toBeUndefined();
+    expect(
+      norm('image-to-pdf', { pageSize: 'legal', margin: 'large', orientation: 'landscape', quality: 'max' })
+    ).toBeUndefined();
+  });
+});
+
+describe('normalizeOptions: password-protect', () => {
+  it('requires a password and sends only { password }', () => {
+    expect(() => norm('password-protect', {})).toThrow(/password/i);
+    expect(norm('password-protect', { password: 'hunter2' })).toEqual({ password: 'hunter2' });
+  });
+
+  it('a collected confirmation must match (mismatch was silently ignored pre-Phase 14)', () => {
+    expect(() => norm('password-protect', { password: 'a', confirmPassword: 'b' })).toThrow(/match/i);
+    expect(norm('password-protect', { password: 'a', confirmPassword: 'a' })).toEqual({
+      password: 'a',
+    });
+  });
+});
