@@ -21,6 +21,7 @@ import {
   applyPagePlan,
   buildPdfFromImages,
   computeImagePlacement,
+  extractPageRange,
   readPdfPageInfo,
   type NormalizedImage,
 } from '../writer';
@@ -258,5 +259,22 @@ describe('computeImagePlacement', () => {
       mode: 'fit',
     });
     expect([p.pageWidth, p.pageHeight]).toEqual([300, 500]);
+  });
+});
+
+describe('extractPageRange (Phase 17 chunked extraction)', () => {
+  it('copies exactly [start, end) with sizes as order markers', async () => {
+    const src = await buildFixture();
+    const out = await extractPageRange(src, 1, 3);
+    expect(await sizesOf(out)).toEqual([
+      [300, 400],
+      [500, 600],
+    ]);
+  });
+
+  it('clamps out-of-range bounds', async () => {
+    const src = await buildFixture();
+    expect(await sizesOf(await extractPageRange(src, 2, 99))).toEqual([[500, 600]]);
+    expect(await sizesOf(await extractPageRange(src, -5, 1))).toEqual([[100, 200]]);
   });
 });

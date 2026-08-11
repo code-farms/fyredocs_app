@@ -184,6 +184,28 @@ export const applyPagePlan = async (
   return dst.save();
 };
 
+/**
+ * Copies a page range [start, endExclusive) into a fresh document (Phase 17
+ * chunked extraction — each chunk OCRs as its own job). Unlike the page
+ * editor this deliberately DOES rebuild via copyPages: the chunk is a
+ * throwaway upload, not a preserved original.
+ */
+export const extractPageRange = async (
+  srcBytes: Uint8Array | string,
+  start: number,
+  endExclusive: number
+): Promise<Uint8Array> => {
+  const src = await PDFDocument.load(srcBytes, { ignoreEncryption: true, updateMetadata: false });
+  const dst = await PDFDocument.create();
+  const indices: number[] = [];
+  for (let i = Math.max(0, start); i < Math.min(endExclusive, src.getPageCount()); i += 1) {
+    indices.push(i);
+  }
+  const copied = await dst.copyPages(src, indices);
+  for (const page of copied) dst.addPage(page);
+  return dst.save();
+};
+
 /** On-device image-to-pdf options — deliberately its OWN shape: the backend
  *  page-size enum (auto/a4/letter/id) must not change, and `legal`,
  *  orientation and quality exist only on this path. */

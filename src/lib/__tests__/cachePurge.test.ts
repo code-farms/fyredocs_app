@@ -6,7 +6,7 @@
  * be raced, and unknown files are never touched.
  */
 
-import { isRasterStray, shouldSweep } from '../cachePurge';
+import { isRasterStray, shouldSweep, shouldSweepThumb } from '../cachePurge';
 
 // jest hoists mock calls above imports; the require inside the factory is
 // the official AsyncStorage mock recipe (cachePurge → preferences).
@@ -24,6 +24,7 @@ describe('shouldSweep', () => {
     'enhanced_page-3_1754890000000.jpg',
     'blank_1754890000000.jpg',
     'image-to-pdf-1754890000000.pdf',
+    'extract-chunk-1754890000000.pdf',
     'Report.annotations.xfdf',
     'Report.annotations.json',
     '1754890000000_result.pdf',
@@ -68,6 +69,15 @@ describe('shouldSweep', () => {
   it('treats unknown mtimes (Infinity age) as sweepable for known patterns', () => {
     expect(shouldSweep('annotated_x_0_1.jpg', Number.POSITIVE_INFINITY, 'background')).toBe(true);
     expect(shouldSweep('libdl_1', Number.POSITIVE_INFINITY, 'boot')).toBe(true);
+  });
+});
+
+describe('shouldSweepThumb', () => {
+  it('ages thumbnails out at 7 days, keeps them before', () => {
+    const DAY = 24 * HOUR;
+    expect(shouldSweepThumb(6 * DAY)).toBe(false);
+    expect(shouldSweepThumb(8 * DAY)).toBe(true);
+    expect(shouldSweepThumb(Number.POSITIVE_INFINITY)).toBe(true);
   });
 });
 

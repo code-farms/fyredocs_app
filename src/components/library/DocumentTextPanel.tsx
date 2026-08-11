@@ -1,22 +1,37 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { Copy, FileDown, FileText, Pencil, ScanText, Share2 } from 'lucide-react-native';
 
-import type { JobResult, PickedFile, ToolOptions } from '@/types';
+import type { Job, JobResult, PickedFile, ToolOptions } from '@/types';
 import { useDocumentText, useLibraryMutations } from '@/hooks/useLibrary';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { useJob } from '@/hooks/useJob';
+import { EXTRACT_CHUNK_THRESHOLD } from '@/lib/budgets';
 import { getDocPermissions } from '@/lib/library/docPermissions';
 import { saveJobResultToLibrary, saveTextToLibrary } from '@/lib/library/importers';
-import { toAbsoluteUri } from '@/lib/library/files';
+import { readBase64File, toAbsoluteUri, writeTempCacheFile } from '@/lib/library/files';
 import type { LocalDocument } from '@/lib/library/types';
+import { extractPageRange, readPdfPageInfo, WRITER_MAX_BYTES } from '@/lib/pdf/writer';
+import {
+  applyChunkResult,
+  assembleText,
+  chunkRanges,
+  clearExtractionRecord,
+  isComplete,
+  loadExtractionRecord,
+  newRecord,
+  nextPageOf,
+  saveExtractionRecord,
+  type ExtractionRecord,
+} from '@/lib/textExtraction';
 import { clipboardAvailable, copyToClipboard } from '@/lib/clipboard';
 import { formatRelative } from '@/lib/format';
 import { toast } from '@/lib/toast';
 import { useColors } from '@/theme/colors';
 import { ActionSheet } from '@/components/ui/ActionSheet';
+import { confirm } from '@/components/ui/ConfirmSheet';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -47,8 +62,13 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
   const isImage = IMAGE_TYPES.has(doc.fileType);
   const canExtract = isPdf || isImage;
 
-  const [phase, setPhase] = useState<'idle' | 'uploading' | 'processing'>('idle');
+  const [phase, setPhase] = useState<'idle' | 'uploading' | 'processing' | 'chunking'>('idle');
   const [exportOpen, setExportOpen] = useState(false);
+  // Chunked extraction (Phase 17): live status + the persisted resume record.
+  const [chunkStatus, setChunkStatus] = useState('');
+  const [chunkPct, setChunkPct] = useState(0);
+  const [resumeRecord, setResumeRecord] = useState<ExtractionRecord | null>(null);
+  const cancelChunkRef = useRef(false);
   // The OCR job's searchable-PDF byproduct, offered (not auto-saved) after a
   // successful extract.
   const [pdfOffer, setPdfOffer] = useState<{ result: JobResult; jobId: string } | null>(null);
@@ -83,6 +103,29 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
       toast.info('This text was edited by hand — edit it instead of re-extracting.');
       return;
     }
+    // Page budget (Phase 17), surfaced BEFORE the wait: big PDFs run as
+    // resumable page-range chunks instead of one silent whole-document job.
+    if (isPdf) {
+      let pageCount = doc.pageCount ?? 0;
+      if (pageCount === 0 && doc.fileSize <= WRITER_MAX_BYTES) {
+        try {
+          pageCount = (await readPdfPageInfo(await readBase64File(doc.filePath))).pageCount;
+        } catch {
+          // Unreadable probe — fall through to the whole-doc path.
+        }
+      }
+      if (pageCount > EXTRACT_CHUNK_THRESHOLD && doc.fileSize <= WRITER_MAX_BYTES) {
+        const chunks = chunkRanges(pageCount).length;
+        const ok = await confirm({
+          title: `Extract ${pageCount} pages?`,
+          message: `This runs in ${chunks} chunks so it stays cancellable — you can pause and resume anytime, and search works on pages already extracted.`,
+          confirmLabel: 'Start',
+        });
+        if (ok) void runChunked(newRecord(doc.id, doc.fileSize, pageCount));
+        return;
+      }
+    }
+
     setPhase('uploading');
     try {
       const picked: PickedFile = {
@@ -108,6 +151,92 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
     job.cancelJob();
     upload.reset();
     setPhase('idle');
+  };
+
+  // ── Chunked extraction (Phase 17) ──────────────────────────────────────────
+
+  // Promise bridge over the callback-shaped useJob, so chunks can run as a
+  // sequential await loop. One job in flight at a time by construction.
+  const chunkResolverRef = useRef<{ resolve: (j: Job) => void; reject: (e: Error) => void } | null>(null);
+  const chunkJob = useJob({
+    onComplete: (finished) => chunkResolverRef.current?.resolve(finished),
+    onError: (message) => chunkResolverRef.current?.reject(new Error(message || 'OCR failed')),
+  });
+  const runChunkJob = (ids: string[]): Promise<Job> =>
+    new Promise((resolve, reject) => {
+      chunkResolverRef.current = { resolve, reject };
+      chunkJob.createJob('ocr', ids, { language: 'eng' } as ToolOptions);
+    });
+
+  // Resume detection: a persisted record for THIS file (size must match —
+  // a replaced file invalidates the resume point).
+  useEffect(() => {
+    let cancelled = false;
+    const t = setTimeout(() => {
+      void loadExtractionRecord(doc.id).then((record) => {
+        if (cancelled || !record) return;
+        if (record.fileSize !== doc.fileSize || isComplete(record)) {
+          void clearExtractionRecord(doc.id);
+          return;
+        }
+        setResumeRecord(record);
+      });
+    }, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [doc.id, doc.fileSize]);
+
+  /** Sequential chunk loop: build page-range PDF → upload → ocr job → fold
+   *  text in → persist. Cumulative text stores after EVERY chunk, so search
+   *  and read-aloud work on extracted-so-far pages, and any interruption
+   *  resumes from the last chunk boundary. */
+  const runChunked = async (record: ExtractionRecord) => {
+    setPhase('chunking');
+    cancelChunkRef.current = false;
+    let rec = record;
+    try {
+      const base64 = await readBase64File(doc.filePath);
+      const ranges = chunkRanges(rec.pageCount, rec.chunkSize);
+      while (rec.nextChunk < ranges.length) {
+        if (cancelChunkRef.current) {
+          setResumeRecord(rec);
+          setPhase('idle');
+          toast.info(`Extraction paused at page ${nextPageOf(rec) + 1} — resume anytime.`);
+          return;
+        }
+        const { start, end } = ranges[rec.nextChunk];
+        setChunkStatus(`Pages ${start + 1}–${end} of ${rec.pageCount}`);
+        setChunkPct(Math.round((start / rec.pageCount) * 100));
+        const bytes = await extractPageRange(base64, start, end);
+        const tempUri = writeTempCacheFile(`extract-chunk-${Date.now()}.pdf`, bytes);
+        const ids = await upload.uploadAll([
+          { uri: tempUri, name: `${doc.name}-p${start + 1}.pdf`, size: bytes.byteLength, mimeType: 'application/pdf' },
+        ]);
+        const finished = await runChunkJob(ids);
+        rec = applyChunkResult(rec, finished.result?.extractedText ?? '');
+        await saveExtractionRecord(rec);
+        mut.setText.mutate({ docId: doc.id, content: assembleText(rec), source: 'ocr', language: 'eng' });
+        upload.reset();
+      }
+      await clearExtractionRecord(doc.id);
+      setResumeRecord(null);
+      setPhase('idle');
+      toast.success('Text extracted');
+    } catch {
+      // The record persisted at the last completed chunk — resumable.
+      setResumeRecord(rec);
+      setPhase('idle');
+      toast.error('Extraction interrupted — you can resume from where it stopped.');
+    } finally {
+      upload.reset();
+    }
+  };
+
+  const cancelChunked = () => {
+    cancelChunkRef.current = true;
+    chunkJob.cancelJob();
   };
 
   const onCopy = async () => {
@@ -162,6 +291,22 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
     return <Skeleton className="h-40 w-full rounded-2xl" />;
   }
 
+  // ── Chunked extraction in progress (Phase 17) ──────────────────────────────
+  if (phase === 'chunking') {
+    return (
+      <Card>
+        <Text className="font-medium">Extracting text…</Text>
+        <Text variant="caption" tone="muted" className="mt-1">
+          {chunkStatus || 'Preparing the first chunk.'} Pausing keeps everything extracted so far.
+        </Text>
+        <View className="mt-3">
+          <ProgressBar value={chunkPct} />
+        </View>
+        <Button title="Pause" variant="ghost" className="mt-3" onPress={cancelChunked} />
+      </Card>
+    );
+  }
+
   // ── Extract-in-progress ────────────────────────────────────────────────────
   if (phase !== 'idle') {
     const processing = phase === 'processing';
@@ -178,6 +323,29 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
           <ProgressBar value={pct} />
         </View>
         <Button title="Cancel" variant="ghost" className="mt-3" onPress={cancelExtract} />
+      </Card>
+    );
+  }
+
+  // ── Paused chunked extraction — resumable (Phase 17) ───────────────────────
+  if (resumeRecord) {
+    return (
+      <Card>
+        <Text className="font-medium">Extraction paused</Text>
+        <Text variant="caption" tone="muted" className="mt-1">
+          {`Stopped at page ${nextPageOf(resumeRecord) + 1} of ${resumeRecord.pageCount}. Pages already extracted are searchable now.`}
+        </Text>
+        <View className="mt-3 gap-2">
+          <Button title="Resume extraction" onPress={() => void runChunked(resumeRecord)} />
+          <Button
+            title="Discard progress"
+            variant="ghost"
+            onPress={() => {
+              void clearExtractionRecord(doc.id);
+              setResumeRecord(null);
+            }}
+          />
+        </View>
       </Card>
     );
   }

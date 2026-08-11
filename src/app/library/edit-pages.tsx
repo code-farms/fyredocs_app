@@ -22,7 +22,8 @@ import {
   type PageSpec,
   type SrcPageSize,
 } from '@/lib/pdf/pagePlan';
-import { closePdf, pdfRasterAvailable, renderPdfPage } from '@/lib/pdf/raster';
+import { closePdf, pdfRasterAvailable } from '@/lib/pdf/raster';
+import { getThumb, peekThumb } from '@/lib/pdf/thumbCache';
 import { applyPagePlan, readPdfPageInfo, WRITER_MAX_BYTES, type NormalizedImage } from '@/lib/pdf/writer';
 import { getPreferences } from '@/lib/preferences';
 import { toast } from '@/lib/toast';
@@ -295,7 +296,7 @@ export default function EditPagesScreen() {
             onPressItem={setSheetSpecId}
             renderCell={(spec, index, geo) => (
               <>
-                <SpecThumb spec={spec} geo={geo} docUri={absUri} rasterOk={rasterOk} />
+                <SpecThumb spec={spec} geo={geo} docUri={absUri} docId={docId ?? ''} rasterOk={rasterOk} />
                 <View className="flex-row items-center justify-between px-1.5 py-1">
                   <Text variant="caption" tone="muted">
                     {index + 1}
@@ -309,7 +310,7 @@ export default function EditPagesScreen() {
               </>
             )}
             renderClone={(spec, geo) => (
-              <SpecThumb spec={spec} geo={geo} docUri={absUri} rasterOk={rasterOk} />
+              <SpecThumb spec={spec} geo={geo} docUri={absUri} docId={docId ?? ''} rasterOk={rasterOk} />
             )}
           />
         </ScrollView>
@@ -360,32 +361,37 @@ const SpecThumb = ({
   spec,
   geo,
   docUri,
+  docId,
   rasterOk,
 }: {
   spec: PageSpec;
   geo: CellGeometry;
   docUri: string;
+  docId: string;
   rasterOk: boolean;
 }) => {
   const colors = useColors();
   const src = spec.kind === 'source' ? spec.src : -1;
-  const [uri, setUri] = useState<string | null>(null);
+  // Two-tier thumb cache (Phase 17): drag reorders remount cells constantly;
+  // the memory tier makes that free.
+  const [uri, setUri] = useState<string | null>(() =>
+    src >= 0 ? peekThumb(docId, src, 240) : null
+  );
 
   useEffect(() => {
-    if (src < 0 || !rasterOk || !docUri) return;
+    if (src < 0 || !rasterOk || !docUri || uri) return;
     let cancelled = false;
     const t = setTimeout(() => {
-      void renderPdfPage(docUri, src, 240)
-        .then((page) => {
-          if (!cancelled) setUri(page.uri);
-        })
-        .catch(() => {});
+      void getThumb(docUri, docId, src, 240).then((thumb) => {
+        if (!cancelled && thumb) setUri(thumb);
+      });
     }, 0);
     return () => {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [docUri, src, rasterOk]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot fetch per cell
+  }, [docUri, docId, src, rasterOk]);
 
   if (spec.kind === 'blank') {
     return (

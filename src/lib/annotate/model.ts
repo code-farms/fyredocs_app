@@ -141,6 +141,13 @@ export const annotationId = (): string => {
   return `a${Date.now().toString(36)}-${counter}`;
 };
 
+/** Draft re-render throttle (Phase 17): pan events arrive at digitizer rate
+ *  (120–240 Hz) but a React+Skia re-render per event buys nothing over one
+ *  per frame. Points still accumulate per event in the draft ref — only the
+ *  setState flush is capped. */
+export const shouldFlushDraft = (nowMs: number, lastFlushMs: number, frameMs = 16): boolean =>
+  nowMs - lastFlushMs >= frameMs;
+
 /** Normalizes a drag from (x1,y1) to (x2,y2) into a positive-size rect. */
 export const dragRect = (x1: number, y1: number, x2: number, y2: number): Rect => ({
   x: Math.min(x1, x2),

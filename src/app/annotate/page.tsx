@@ -29,6 +29,7 @@ import { DEFAULT_INK, HIGHLIGHT_INK, INK_COLORS } from '@/lib/annotate/inkColors
 import {
   annotationAt,
   annotationId,
+  shouldFlushDraft,
   dragRect,
   moveAnnotation,
   pointsBounds,
@@ -106,6 +107,8 @@ export default function AnnotatePageScreen() {
 
   const [draft, setDraft] = useState<Draft | null>(null);
   const draftRef = useRef<Draft | null>(null);
+  /** Last draft-flush timestamp — the Phase 17 per-frame re-render cap. */
+  const lastFlushRef = useRef(0);
 
   const [textPrompt, setTextPrompt] = useState<'text' | 'note' | null>(null);
   const [stampOpen, setStampOpen] = useState(false);
@@ -253,7 +256,17 @@ export default function AnnotatePageScreen() {
         d.x2 = p.x;
         d.y2 = p.y;
       }
-      setDraft({ ...d });
+      // Frame-batched flush (Phase 17): points accumulate per pan event, but
+      // the React+Skia re-render caps at ~60/s. NOTE: Phase 7 accepted
+      // per-event re-renders for one page at device width; the worklet
+      // rewrite stays deferred until pinch-zoom exists to expire that
+      // assumption — this batching is the free win in the meantime.
+      // eslint-disable-next-line react-hooks/purity -- gesture event handler, not render (file-wide precedent)
+      const now = Date.now();
+      if (shouldFlushDraft(now, lastFlushRef.current)) {
+        lastFlushRef.current = now;
+        setDraft({ ...d });
+      }
     })
     // eslint-disable-next-line react-hooks/refs
     .onFinalize((e) => {

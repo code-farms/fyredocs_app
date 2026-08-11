@@ -18,8 +18,11 @@ import {
   pdfRasterAvailable,
   PdfRasterError,
   probePdfSize,
+  releasePage,
   renderPdfPage,
 } from '@/lib/pdf/raster';
+import { getThumb, peekThumb } from '@/lib/pdf/thumbCache';
+import { onMemoryWarning } from '@/lib/memoryPressure';
 import { enqueue } from '@/lib/toastQueue';
 import { themeBackdrop } from '@/lib/viewerThemes';
 import { HUD, useColors, withAlpha } from '@/theme/colors';
@@ -68,6 +71,8 @@ export default function ViewerScreen() {
   const [aspect, setAspect] = useState(1.4);
   const [imageUri, setImageUri] = useState<string | null>(null);
   const [rendered, setRendered] = useState<Map<number, string>>(new Map());
+  /** Low-res stand-ins for pages whose full render is in flight (Phase 17). */
+  const [thumbs, setThumbs] = useState<Map<number, string>>(new Map());
   const [currentPage, setCurrentPage] = useState(0);
   const [chromeVisible, setChromeVisible] = useState(true);
   const [zoomed, setZoomed] = useState(false);
@@ -86,6 +91,8 @@ export default function ViewerScreen() {
 
   const listRef = useRef<FlatList<number>>(null);
   const startedRef = useRef(false);
+  /** LRU cap, halved for the session after a memory warning (Phase 17). */
+  const renderCapRef = useRef(RENDER_CACHE_CAP);
   const touchedRef = useRef(false);
   const inFlightRef = useRef(new Set<number>());
   const lruRef = useRef<number[]>([]);
@@ -161,6 +168,27 @@ export default function ViewerScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot on doc load
   }, [doc.isLoading, doc.data?.id]);
 
+  // Low-memory response (Phase 17): keep only the current page ±1, release
+  // the rest's files, and halve the LRU cap for the remainder of the session.
+  useEffect(
+    () =>
+      onMemoryWarning(() => {
+        renderCapRef.current = Math.max(4, Math.floor(RENDER_CACHE_CAP / 2));
+        setThumbs(new Map()); // memory tier was dropped module-side too
+        setRendered((prev) => {
+          const keep = new Set([currentPageRef.current - 1, currentPageRef.current, currentPageRef.current + 1]);
+          const next = new Map<number, string>();
+          for (const [page, uri] of prev) {
+            if (keep.has(page)) next.set(page, uri);
+            else void releasePage(uri);
+          }
+          lruRef.current = lruRef.current.filter((i) => keep.has(i));
+          return next;
+        });
+      }),
+    []
+  );
+
   // Close the native document + restore brightness when leaving.
   useEffect(
     () => () => {
@@ -200,11 +228,22 @@ export default function ViewerScreen() {
         .then((page) => {
           setRendered((prev) => {
             const next = new Map(prev);
+            // A zoom re-render replaces this page's file — release the old one.
+            const replaced = next.get(index);
+            if (replaced && replaced !== page.uri) void releasePage(replaced);
             next.set(index, page.uri);
             lruRef.current = [...lruRef.current.filter((i) => i !== index), index];
-            while (lruRef.current.length > RENDER_CACHE_CAP) {
+            while (lruRef.current.length > renderCapRef.current) {
               const evict = lruRef.current.shift();
-              if (evict !== undefined && evict !== index) next.delete(evict);
+              if (evict !== undefined && evict !== index) {
+                // Explicit bitmap release (Phase 17): evicted pages are the
+                // OLDEST of the window while visible pages are the newest,
+                // so the evicted cell is off-window (removeClippedSubviews)
+                // and no <Image> still references the file.
+                const uri = next.get(evict);
+                if (uri) void releasePage(uri);
+                next.delete(evict);
+              }
             }
             return next;
           });
@@ -215,13 +254,28 @@ export default function ViewerScreen() {
     [rendered]
   );
 
+  /** Progressive render (Phase 17): fetch a cached low-res thumb for a page
+   *  whose full render hasn't landed — shown by ViewerPage until it does. */
+  const requestThumb = useCallback(
+    (index: number) => {
+      if (!docId || !isPdf || !absUriRef.current) return;
+      if (rendered.has(index) || thumbs.has(index)) return;
+      void getThumb(absUriRef.current, docId, index, THUMB_EDGE).then((uri) => {
+        if (uri) setThumbs((prev) => new Map(prev).set(index, uri));
+      });
+    },
+    [docId, isPdf, rendered, thumbs]
+  );
+
   // FlatList requires a STABLE viewability callback — a useCallback with no
   // deps, reading the latest requestRender through a ref (mirrored in an
   // effect; refs are only read inside the event callback, never in render).
   const requestRenderRef = useRef(requestRender);
+  const requestThumbRef = useRef(requestThumb);
   useEffect(() => {
     requestRenderRef.current = requestRender;
-  }, [requestRender]);
+    requestThumbRef.current = requestThumb;
+  }, [requestRender, requestThumb]);
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken[] }) => {
       const visible = viewableItems
@@ -233,7 +287,10 @@ export default function ViewerScreen() {
         if (prev !== primary) setResetTick((t) => t + 1); // spring zoom back
         return primary;
       });
-      for (const i of visible) requestRenderRef.current(i);
+      for (const i of visible) {
+        requestThumbRef.current(i);
+        requestRenderRef.current(i);
+      }
       requestRenderRef.current(Math.max(0, primary - 1));
       requestRenderRef.current(primary + 1);
     },
@@ -417,6 +474,7 @@ export default function ViewerScreen() {
               }}>
               <ViewerPage
                 uri={isPdf ? (rendered.get(index) ?? null) : imageUri}
+                placeholderUri={isPdf ? (thumbs.get(index) ?? null) : null}
                 width={pageW}
                 height={pageH}
                 theme={prefs.viewerTheme}
@@ -512,6 +570,7 @@ export default function ViewerScreen() {
                 renderItem={({ item: index }) => (
                   <ThumbCell
                     docUri={absUriRef.current}
+                    docId={docId ?? ''}
                     index={index}
                     aspect={aspect}
                     active={index === currentPage}
@@ -618,36 +677,40 @@ export default function ViewerScreen() {
   );
 }
 
-/** Lazy thumbnail — renders its page at thumb size on first mount. */
+/** Lazy thumbnail via the two-tier cache (Phase 17) — before that, every
+ *  chrome toggle re-rendered every visible thumb through the native module. */
 const ThumbCell = ({
   docUri,
+  docId,
   index,
   aspect,
   active,
   onPress,
 }: {
   docUri: string;
+  docId: string;
   index: number;
   aspect: number;
   active: boolean;
   onPress: () => void;
 }) => {
   const colors = useColors();
-  const [uri, setUri] = useState<string | null>(null);
+  // Seeding from the memory tier makes re-mounts (chrome toggles) instant.
+  const [uri, setUri] = useState<string | null>(() => peekThumb(docId, index, THUMB_EDGE));
   useEffect(() => {
+    if (uri) return;
     let cancelled = false;
     const t = setTimeout(() => {
-      void renderPdfPage(docUri, index, THUMB_EDGE)
-        .then((page) => {
-          if (!cancelled) setUri(page.uri);
-        })
-        .catch(() => {});
+      void getThumb(docUri, docId, index, THUMB_EDGE).then((thumb) => {
+        if (!cancelled && thumb) setUri(thumb);
+      });
     }, 0);
     return () => {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [docUri, index]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot fetch per cell
+  }, [docUri, docId, index]);
 
   const w = 72;
   const h = Math.round(w * aspect);

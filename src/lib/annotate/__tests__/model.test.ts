@@ -159,3 +159,13 @@ describe('sortedImageEntries', () => {
     ).toEqual(['pages/page-01.png', 'pages/page-02.png', 'pages/page-10.png']);
   });
 });
+
+describe('shouldFlushDraft (Phase 17 frame batching)', () => {
+  it('flushes at most once per frame window', () => {
+    const { shouldFlushDraft } = jest.requireActual('../model');
+    expect(shouldFlushDraft(1000, 0)).toBe(true);
+    expect(shouldFlushDraft(1010, 1000)).toBe(false);
+    expect(shouldFlushDraft(1016, 1000)).toBe(true);
+    expect(shouldFlushDraft(1008, 1000, 8)).toBe(true);
+  });
+});

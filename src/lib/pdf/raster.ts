@@ -132,3 +132,22 @@ export const closePdf = async (uri: string): Promise<void> => {
     // OS cache pressure reclaims stragglers.
   }
 };
+
+/**
+ * Deletes ONE rendered page's file (Phase 17). closePdf reclaims everything
+ * at document close, but a 1000-page scroll session writes a file per render
+ * and holds them all until then — the viewer's LRU calls this on eviction so
+ * disk usage stays bounded by the render window. Best-effort by contract;
+ * the native module's own close() tolerates already-deleted files.
+ */
+export const releasePage = async (pageUri: string): Promise<void> => {
+  try {
+    // Lazy import keeps this module's only expo-file-system use out of the
+    // pure-testable surface above (jest never reaches here).
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { File } = require('expo-file-system') as typeof import('expo-file-system');
+    new File(pageUri).delete();
+  } catch {
+    // Missing/locked file — closePdf or the OS reclaims it later.
+  }
+};

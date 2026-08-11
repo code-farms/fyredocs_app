@@ -39,11 +39,21 @@ const KNOWN_PATTERNS: RegExp[] = [
   /^enhanced_/,
   /^blank_/,
   /^image-to-pdf-\d+\.pdf$/,
+  /^extract-chunk-\d+\.pdf$/,
   /\.annotations\.(xfdf|json)$/,
   /^\d{12,}_/,
 ];
 
 const LIBDL_PATTERN = /^libdl_\d+$/;
+
+/** Thumbnail-cache retention (Phase 17): thumbs are a CACHE worth keeping —
+ *  they only age out, in both contexts. NOTE: the dir name mirrors
+ *  THUMBS_DIR in src/lib/pdf/thumbCache.ts. */
+const THUMBS_DIR_NAME = 'thumbs';
+const THUMB_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Pure sweep decision for a file inside the thumbs/ subdir. */
+export const shouldSweepThumb = (ageMs: number): boolean => ageMs >= THUMB_MAX_AGE_MS;
 
 /** Pure sweep decision for a CACHE-root file — exported for tests. */
 export const shouldSweep = (name: string, ageMs: number, context: SweepContext): boolean => {
@@ -89,6 +99,16 @@ export const sweepCacheDir = async (
           if (shouldSweep(entry.name, ageOf(entry), context)) {
             bytes += removeFile(entry, secure);
             removed += 1;
+          }
+        } else if (entry instanceof Directory && entry.name === THUMBS_DIR_NAME) {
+          // Two-tier thumbnail cache (thumbCache.ts): age out, never wipe —
+          // fresh thumbnails are the point of the cache.
+          for (const inner of entry.list()) {
+            if (!(inner instanceof File)) continue;
+            if (shouldSweepThumb(ageOf(inner))) {
+              bytes += removeFile(inner, secure);
+              removed += 1;
+            }
           }
         } else if (entry instanceof Directory && entry.name === 'ImageManipulator') {
           // expo-image-manipulator's module-owned output dir: every file in

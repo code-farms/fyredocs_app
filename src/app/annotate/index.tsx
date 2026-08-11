@@ -15,6 +15,7 @@ import { useAnnotateSession } from '@/context/AnnotateSessionContext';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { useJob } from '@/hooks/useJob';
 import { useLocalDocument } from '@/hooks/useLibrary';
+import { ANNOTATE_MAX_PAGES } from '@/lib/budgets';
 import { serializeDocument, parseDocument } from '@/lib/annotate/annotationsJson';
 import { loadDrafts } from '@/lib/annotate/drafts';
 import type { Annotation } from '@/lib/annotate/model';
@@ -76,6 +77,7 @@ export default function AnnotateIndexScreen() {
   const [phase, setPhase] = useState<Phase>('loading');
   const [errorMsg, setErrorMsg] = useState('');
   const [lockedPdf, setLockedPdf] = useState(false);
+  const [overBudget, setOverBudget] = useState(false);
   const [localPct, setLocalPct] = useState(0);
   const [saveSheetOpen, setSaveSheetOpen] = useState(false);
   const [annotateBlocked, setAnnotateBlocked] = useState<string | null>(null);
@@ -186,6 +188,14 @@ export default function AnnotateIndexScreen() {
       setPhase('error');
       return;
     }
+    // Page budget (Phase 17), surfaced BEFORE any rendering: every page
+    // renders up front and flatten writes a JPEG per page. Known counts gate
+    // here (covers the backend path); unknown counts gate in prepareLocally
+    // right after openPdf reports one.
+    if ((data.pageCount ?? 0) > ANNOTATE_MAX_PAGES) {
+      failOverBudget(data.pageCount ?? 0);
+      return;
+    }
     setPhase('rendering');
     void (async () => {
       // On-device first (Phase 9): offline, no page caps, no network. Locked
@@ -210,12 +220,27 @@ export default function AnnotateIndexScreen() {
     })();
   };
 
+  /** Budget refusal (Phase 17) — an ErrorState with the Split CTA. */
+  const failOverBudget = (pages: number) => {
+    setOverBudget(true);
+    setErrorMsg(
+      `Annotation is capped at ${ANNOTATE_MAX_PAGES} pages (this document has ${pages}) — every page renders up front. Split the PDF first, then annotate the part you need.`
+    );
+    setPhase('error');
+  };
+
   /** Renders every page on-device. True = handled (ready, or a terminal
    *  locked error); false = caller should fall back to the backend path. */
   const prepareLocally = async (data: NonNullable<typeof doc.data>): Promise<boolean> => {
     const abs = toAbsoluteUri(data.filePath);
     try {
       const { pageCount } = await openPdf(abs);
+      if (pageCount > ANNOTATE_MAX_PAGES) {
+        await closePdf(abs);
+        if (data.pageCount == null) void setPageCount(data.id, pageCount);
+        failOverBudget(pageCount);
+        return true; // terminal — the budget doesn't change on the backend path
+      }
       const uris: string[] = [];
       for (let i = 0; i < pageCount; i += 1) {
         setLocalPct(Math.round((i / Math.max(1, pageCount)) * 100));
@@ -435,6 +460,17 @@ export default function AnnotateIndexScreen() {
               variant="outline"
               onPress={() =>
                 router.replace({ pathname: '/tool/[toolId]', params: { toolId: 'unlock-pdf', docId } })
+              }
+            />
+          </View>
+        ) : null}
+        {overBudget && docId ? (
+          <View className="px-8 pb-10">
+            <Button
+              title="Split PDF"
+              variant="outline"
+              onPress={() =>
+                router.replace({ pathname: '/tool/[toolId]', params: { toolId: 'split', docId } })
               }
             />
           </View>
