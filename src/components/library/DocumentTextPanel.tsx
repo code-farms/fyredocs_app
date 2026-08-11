@@ -85,7 +85,13 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
           { onError: () => toast.error("Couldn't store the extracted text.") }
         );
         if (finished.result) setPdfOffer({ result: finished.result, jobId: finished.id });
-        toast.success('Text extracted');
+        // Phase 19: the server caps extracted text at 512 KB — say so
+        // instead of letting the missing tail look like an OCR failure.
+        if (finished.result?.textTruncated) {
+          toast.info('Text extracted — capped at 512 KB, so the end of this large document is not included.');
+        } else {
+          toast.success('Text extracted');
+        }
       } else {
         toast.info('No readable text was found in this document.');
       }
@@ -388,6 +394,13 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
         <Text variant="caption" tone="muted">
           {meta}
         </Text>
+        {/* Phase 19: content at/near the server's 512 KB extraction cap —
+            the missing tail is a limit, not an OCR failure. */}
+        {text.data.content.length >= 500_000 ? (
+          <Text variant="caption" tone="muted" className="mt-1">
+            Extraction is capped at 512 KB — the end of this document may be missing.
+          </Text>
+        ) : null}
         <ScrollView style={{ maxHeight: 320 }} className="mt-2" nestedScrollEnabled>
           <Text variant="body-sm" selectable>
             {displayText(text.data.content)}

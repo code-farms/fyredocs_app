@@ -258,7 +258,9 @@ export default function AnnotateIndexScreen() {
       await closePdf(abs);
       if (e instanceof PdfRasterError && e.cause2 === 'locked') {
         setLockedPdf(true);
-        setErrorMsg('This PDF is password-protected. Remove the password first, then annotate it.');
+        setErrorMsg(
+          "The on-device renderer can't open encrypted PDFs at all — remove the password first, then annotate it."
+        );
         setPhase('error');
         return true;
       }
@@ -454,7 +456,20 @@ export default function AnnotateIndexScreen() {
   if (phase === 'error') {
     return (
       <View className="flex-1 bg-background">
-        <ErrorState title="Annotation unavailable" message={errorMsg} />
+        <ErrorState
+          title="Annotation unavailable"
+          message={errorMsg}
+          onRetry={
+            // Locked and over-budget are terminal states — retrying can't
+            // change them; everything else (render/network) gets a Retry.
+            lockedPdf || overBudget
+              ? undefined
+              : () => {
+                  setPhase('loading');
+                  prepare();
+                }
+          }
+        />
         {lockedPdf && docId ? (
           <View className="px-8 pb-10">
             <Button

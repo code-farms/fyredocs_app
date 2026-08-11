@@ -74,8 +74,10 @@ export default function ToolScreen() {
   const job = useJob({
     onComplete: () => setPhase('complete'),
     onError: (msg) => {
-      setPhase('select');
-      Alert.alert('Job failed', msg);
+      // Phase 19 retry affordance: back to CONFIGURE, not select — the files
+      // and options (a mistyped password especially) survive for another go.
+      setPhase('configure');
+      Alert.alert("That didn't work", msg);
     },
   });
 

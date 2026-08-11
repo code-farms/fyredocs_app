@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Job, ToolId, ToolOptions } from '@/types';
 import { apiJson, apiRequest } from '@/api/client';
 import { buildJobPath } from '@/lib/toolApi';
+import { humanizeJobFailure } from '@/lib/jobErrors';
 import { normalizeOptions } from '@/lib/jobOptions';
 import { ApiJob, mapApiJob } from '@/lib/jobMapper';
 import { setJobWorkspaceHint } from '@/api/documentsApi';
@@ -84,7 +85,9 @@ export const useJob = ({
           }
           if (mappedJob.state === 'failed') {
             stopPolling();
-            onError?.(mappedJob.error?.message ?? 'The job failed to complete.');
+            // Phase 19: every consumer gets a human sentence, never the raw
+            // worker string — see jobErrors.ts for the code/reason table.
+            onError?.(humanizeJobFailure(mappedJob.error?.code, mappedJob.error?.message));
             return;
           }
           attemptsRef.current = 0;

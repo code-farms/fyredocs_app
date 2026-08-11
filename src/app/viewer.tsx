@@ -11,7 +11,7 @@ import { brightnessControlAvailable, restoreSystemBrightness, setBrightness } fr
 import { isFlagEnabled } from '@/lib/flags';
 import { ttsRateValue, type Preferences } from '@/lib/preferences';
 import { speechAvailable } from '@/lib/speech';
-import { toAbsoluteUri } from '@/lib/library/files';
+import { readBase64File, toAbsoluteUri } from '@/lib/library/files';
 import {
   closePdf,
   openPdf,
@@ -23,6 +23,8 @@ import {
 } from '@/lib/pdf/raster';
 import { getThumb, peekThumb } from '@/lib/pdf/thumbCache';
 import { breakpointFor } from '@/hooks/useBreakpoint';
+import { hasNonEmbeddedFonts } from '@/lib/pdf/fonts';
+import { WRITER_MAX_BYTES } from '@/lib/pdf/writer';
 import { onMemoryWarning } from '@/lib/memoryPressure';
 import { enqueue } from '@/lib/toastQueue';
 import { themeBackdrop } from '@/lib/viewerThemes';
@@ -59,6 +61,8 @@ const PERSISTENT_RAIL_W = 96;
 /** Below this window height the bottom thumb rail costs more than it gives
  *  (phone landscape) — DESIGN.md Breakpoints height rule. */
 const MIN_RAIL_HEIGHT = 500;
+/** Docs already warned about non-embedded fonts this session (Phase 19). */
+const fontWarned = new Set<string>();
 
 type Status = 'loading' | 'ready' | 'locked' | 'unavailable' | 'error';
 
@@ -79,6 +83,12 @@ export default function ViewerScreen() {
   const [rendered, setRendered] = useState<Map<number, string>>(new Map());
   /** Low-res stand-ins for pages whose full render is in flight (Phase 17). */
   const [thumbs, setThumbs] = useState<Map<number, string>>(new Map());
+  /** Pages whose render failed — each gets an inline error tile (Phase 19). */
+  const [failedPages, setFailedPages] = useState<Set<number>>(new Set());
+  /** Bumped by the error-state Retry to re-run the one-shot open effect. */
+  const [retryTick, setRetryTick] = useState(0);
+  /** One reduced-quality explanation per document, not per page. */
+  const softToastRef = useRef(false);
   const [currentPage, setCurrentPage] = useState(0);
   const [chromeVisible, setChromeVisible] = useState(true);
   const [zoomed, setZoomed] = useState(false);
@@ -171,8 +181,28 @@ export default function ViewerScreen() {
       })();
     }, 0);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot on doc load
-  }, [doc.isLoading, doc.data?.id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot on doc load (retryTick re-arms it)
+  }, [doc.isLoading, doc.data?.id, retryTick]);
+
+  // Non-embedded font warning (Phase 19): one toast per document, deferred
+  // off the render path and size-gated. Rendering substitutes natively and
+  // never fails the page — this only explains why text may look off.
+  useEffect(() => {
+    const data = doc.data;
+    if (status !== 'ready' || !isPdf || !data) return;
+    if (fontWarned.has(data.id) || data.fileSize > WRITER_MAX_BYTES) return;
+    fontWarned.add(data.id);
+    const t = setTimeout(() => {
+      void readBase64File(data.filePath)
+        .then(hasNonEmbeddedFonts)
+        .then((missing) => {
+          if (missing) enqueue('info', "Some fonts aren't embedded — text is shown with substitutes.");
+        })
+        .catch(() => {});
+    }, 1500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per ready doc
+  }, [status, isPdf, doc.data?.id]);
 
   // Low-memory response (Phase 17): keep only the current page ±1, release
   // the rest's files, and halve the LRU cap for the remainder of the session.
@@ -230,14 +260,39 @@ export default function ViewerScreen() {
       if (!absUriRef.current || inFlightRef.current.has(index)) return;
       if (maxEdge === PAGE_MAX_EDGE && rendered.has(index)) return;
       inFlightRef.current.add(index);
-      void renderPdfPage(absUriRef.current, index, maxEdge)
-        .then((page) => {
+      void (async () => {
+        try {
+          let page;
+          try {
+            page = await renderPdfPage(absUriRef.current, index, maxEdge);
+          } catch (e) {
+            // OOM degrade (Phase 19): the Android Canvas "too large bitmap"
+            // cliff gets ONE retry at half resolution — and the user is told
+            // why the page looks soft, once per document.
+            if (e instanceof PdfRasterError && e.cause2 === 'too-large' && maxEdge > 512) {
+              page = await renderPdfPage(absUriRef.current, index, Math.round(maxEdge / 2));
+              if (!softToastRef.current) {
+                softToastRef.current = true;
+                enqueue('info', `Page ${index + 1} was rendered at reduced quality to fit in memory.`);
+              }
+            } else {
+              throw e;
+            }
+          }
+          const pageUri = page.uri;
+          // A recovered page leaves the failed set (retry path).
+          setFailedPages((prev) => {
+            if (!prev.has(index)) return prev;
+            const next = new Set(prev);
+            next.delete(index);
+            return next;
+          });
           setRendered((prev) => {
             const next = new Map(prev);
             // A zoom re-render replaces this page's file — release the old one.
             const replaced = next.get(index);
-            if (replaced && replaced !== page.uri) void releasePage(replaced);
-            next.set(index, page.uri);
+            if (replaced && replaced !== pageUri) void releasePage(replaced);
+            next.set(index, pageUri);
             lruRef.current = [...lruRef.current.filter((i) => i !== index), index];
             while (lruRef.current.length > renderCapRef.current) {
               const evict = lruRef.current.shift();
@@ -253,9 +308,14 @@ export default function ViewerScreen() {
             }
             return next;
           });
-        })
-        .catch(() => {})
-        .finally(() => inFlightRef.current.delete(index));
+        } catch {
+          // Per-page error tile (Phase 19) — the rest of the document stays
+          // usable; the tile's Retry re-requests just this page.
+          setFailedPages((prev) => new Set(prev).add(index));
+        } finally {
+          inFlightRef.current.delete(index);
+        }
+      })();
     },
     [rendered]
   );
@@ -393,18 +453,41 @@ export default function ViewerScreen() {
 
   if (status !== 'ready') {
     const messages: Record<Exclude<Status, 'ready' | 'loading'>, { title: string; message: string }> = {
-      locked: { title: 'Password-protected PDF', message: 'Remove the password first, then read it here.' },
+      // Honest limitation (Phase 19): the on-device renderer cannot open
+      // encrypted PDFs at all — this isn't a wrong-password situation.
+      locked: {
+        title: 'Password-protected PDF',
+        message:
+          "The on-device reader can't open encrypted PDFs at all — remove the password first, then read it here.",
+      },
       unavailable: {
         title: 'Reader unavailable',
         message: 'On-device PDF rendering is not available in this build yet.',
       },
-      error: { title: "Couldn't open this document", message: 'It may have been moved or deleted.' },
+      error: {
+        title: "Couldn't open this document",
+        message:
+          'The file may be corrupt or truncated — or it was moved or deleted. Repair can often rebuild a damaged PDF.',
+      },
     };
     const m = messages[status];
     return (
       <View className="flex-1 bg-background">
         <Stack.Screen options={{ headerShown: true, title: '' }} />
-        <ErrorState title={m.title} message={m.message} />
+        <ErrorState
+          title={m.title}
+          message={m.message}
+          onRetry={
+            status === 'error'
+              ? () => {
+                  // Re-run the one-shot open effect (Phase 19 retry sweep).
+                  startedRef.current = false;
+                  setStatus('loading');
+                  setRetryTick((t) => t + 1);
+                }
+              : undefined
+          }
+        />
         <View className="gap-2 px-8 pb-10">
           {status === 'locked' && docId ? (
             <Button
@@ -412,6 +495,15 @@ export default function ViewerScreen() {
               variant="outline"
               onPress={() =>
                 router.replace({ pathname: '/tool/[toolId]', params: { toolId: 'unlock-pdf', docId } })
+              }
+            />
+          ) : null}
+          {status === 'error' && docId && isPdf ? (
+            <Button
+              title="Repair PDF"
+              variant="outline"
+              onPress={() =>
+                router.replace({ pathname: '/tool/[toolId]', params: { toolId: 'repair-pdf', docId } })
               }
             />
           ) : null}
@@ -524,6 +616,8 @@ export default function ViewerScreen() {
                 width={pageW}
                 height={pageH}
                 theme={prefs.viewerTheme}
+                failed={failedPages.has(index)}
+                onRetry={() => requestRender(index)}
               />
             </ZoomablePage>
           </View>

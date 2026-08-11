@@ -40,6 +40,12 @@ describe('classifyPdfError', () => {
     expect(classifyPdfError('PDF is LOCKED')).toBe('locked');
   });
 
+  it("recognizes the Android bitmap/OOM cliff as 'too-large' (Phase 19)", () => {
+    expect(classifyPdfError('Canvas: trying to draw too large(134217728bytes) bitmap.')).toBe('too-large');
+    expect(classifyPdfError('java.lang.OutOfMemoryError: Failed to allocate')).toBe('too-large');
+    expect(classifyPdfError('mmap failed: Out of memory')).toBe('too-large');
+  });
+
   it("everything else is 'failed' (fallback path)", () => {
     expect(classifyPdfError('Data is not a valid PDF')).toBe('failed');
     expect(classifyPdfError('File Not Found: file:///x.pdf')).toBe('failed');

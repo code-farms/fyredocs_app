@@ -44,7 +44,7 @@ export const pdfRasterAvailable = rasterMod !== null;
  *  Zoom tiling beyond this rides the viewer work (Phases 11/17). */
 export const BROWSE_MAX_EDGE = 2048;
 
-export type PdfRasterFailure = 'locked' | 'failed';
+export type PdfRasterFailure = 'locked' | 'too-large' | 'failed';
 
 /** Error carrying a coarse cause so callers can route password-protected
  *  PDFs to the unlock-pdf tool instead of a dead fallback. */
@@ -59,11 +59,16 @@ export class PdfRasterError extends Error {
 /** Best-effort classification of native open/render failures. The module
  *  throws plain strings (PdfRenderer's SecurityException text on Android,
  *  NSError domains on iOS), so this sniffs — anything unrecognized is
- *  'failed', which callers treat as "use the backend path". Pure, tested. */
+ *  'failed', which callers treat as "use the backend path". 'too-large' is
+ *  the Android Canvas "trying to draw too large bitmap" / OOM cliff — the
+ *  viewer retries those at half resolution (Phase 19). Pure, tested. */
 export const classifyPdfError = (message: string): PdfRasterFailure => {
   const m = message.toLowerCase();
   if (m.includes('password') || m.includes('security') || m.includes('encrypt') || m.includes('locked')) {
     return 'locked';
+  }
+  if (m.includes('too large') || m.includes('outofmemory') || m.includes('out of memory')) {
+    return 'too-large';
   }
   return 'failed';
 };

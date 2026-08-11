@@ -63,6 +63,8 @@ export default function EditPagesScreen() {
   const doc = useLocalDocument(docId ?? '');
 
   const [status, setStatus] = useState<Status>('loading');
+  /** Bumped by the error-state Retry to re-run the one-shot probe (Phase 19). */
+  const [probeTick, setProbeTick] = useState(0);
   const [srcPageCount, setSrcPageCount] = useState(0);
   const [srcSizes, setSrcSizes] = useState<SrcPageSize[]>([]);
   const [history, setHistory] = useState<PageSpec[][]>([[]]);
@@ -123,8 +125,8 @@ export default function EditPagesScreen() {
       })();
     }, 0);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot on doc load
-  }, [doc.isLoading, doc.data?.id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot on doc load (probeTick re-arms it)
+  }, [doc.isLoading, doc.data?.id, probeTick]);
 
   // Release the native renderer's page files on leave (Phase 16 leak fix:
   // on iOS rendered pages land at the Documents root until closePdf runs —
@@ -244,7 +246,20 @@ export default function EditPagesScreen() {
     return (
       <View className="flex-1 bg-background">
         <Stack.Screen options={{ title: 'Edit pages' }} />
-        <ErrorState title={m.title} message={m.message} />
+        <ErrorState
+          title={m.title}
+          message={m.message}
+          onRetry={
+            // Locked and too-large are terminal; a parse/read hiccup retries.
+            status === 'error'
+              ? () => {
+                  startedRef.current = false;
+                  setStatus('loading');
+                  setProbeTick((t) => t + 1);
+                }
+              : undefined
+          }
+        />
         <View className="gap-2 px-8 pb-10">
           {status === 'locked' && docId ? (
             <Button

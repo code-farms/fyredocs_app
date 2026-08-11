@@ -22,6 +22,8 @@ export interface ApiJob {
   FileSize?: number | string;
   failureReason?: string;
   FailureReason?: string;
+  errorCode?: string;
+  ErrorCode?: string;
   toolType?: string;
   ToolType?: string;
   createdAt?: string;
@@ -172,7 +174,10 @@ export const mapApiJob = (
     error:
       state === 'failed'
         ? {
-            code: 'FAILED',
+            // errorCode is forward-compat: the backend's pending error-code
+            // migration may add it to the job payload; 'FAILED' is today's
+            // truth (jobErrors.humanizeJobFailure falls back to the reason).
+            code: apiJob.errorCode ?? apiJob.ErrorCode ?? 'FAILED',
             message: apiJob.failureReason ?? apiJob.FailureReason ?? 'The job failed to complete.',
             isRetryable: true,
           }
