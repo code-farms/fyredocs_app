@@ -1,6 +1,7 @@
 import { Image, View } from 'react-native';
 
 import type { ScanPage } from '@/context/ScanSessionContext';
+import { gridColumns, useBreakpoint } from '@/hooks/useBreakpoint';
 import { FILTER_LABELS, isNeutralEnhancement } from '@/lib/scanner/filters';
 import { Badge } from '@/components/ui/Badge';
 import { DraggableGrid, type CellGeometry } from '@/components/ui/DraggableGrid';
@@ -35,6 +36,7 @@ export const PageGrid = ({ pages, onReorder, onPressPage }: PageGridProps) => (
     items={pages}
     onReorder={onReorder}
     onPressItem={onPressPage}
+    cols={gridColumns(useBreakpoint(), 'pages')}
     renderCell={(page, index, geo) => (
       <>
         {thumb(page, geo)}

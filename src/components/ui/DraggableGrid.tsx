@@ -25,7 +25,6 @@ import { HUD } from '@/theme/colors';
  * ~12 pages fits one screen; revisit if grids grow.
  */
 
-const COLS = 3;
 const GAP = 12;
 const PAD = 16;
 /** Label strip below the thumbnail area. */
@@ -37,6 +36,8 @@ export interface CellGeometry {
   cellH: number;
   rowH: number;
   count: number;
+  /** Column count — breakpoint-driven since Phase 18 (gridColumns). */
+  cols: number;
   /** Height of the media area (cellH minus the label strip). */
   mediaH: number;
 }
@@ -47,26 +48,28 @@ interface DraggableGridProps<T extends { id: string }> {
   onPressItem: (id: string) => void;
   /** Media-area aspect (height / width). Default 4/3 (portrait page). */
   cellAspect?: number;
+  /** Columns; pass gridColumns(breakpoint, 'pages') — default 3. */
+  cols?: number;
   renderCell: (item: T, index: number, geo: CellGeometry) => ReactNode;
   renderClone: (item: T, geo: CellGeometry) => ReactNode;
 }
 
 const slotX = (index: number, geo: CellGeometry): number => {
   'worklet';
-  return PAD + (index % COLS) * (geo.cellW + GAP);
+  return PAD + (index % geo.cols) * (geo.cellW + GAP);
 };
 
 const slotY = (index: number, geo: CellGeometry): number => {
   'worklet';
-  return PAD + Math.floor(index / COLS) * geo.rowH;
+  return PAD + Math.floor(index / geo.cols) * geo.rowH;
 };
 
 const indexAt = (cx: number, cy: number, geo: CellGeometry): number => {
   'worklet';
-  const col = Math.min(COLS - 1, Math.max(0, Math.floor((cx - PAD) / (geo.cellW + GAP))));
-  const rows = Math.ceil(geo.count / COLS);
+  const col = Math.min(geo.cols - 1, Math.max(0, Math.floor((cx - PAD) / (geo.cellW + GAP))));
+  const rows = Math.ceil(geo.count / geo.cols);
   const row = Math.min(rows - 1, Math.max(0, Math.floor((cy - PAD) / geo.rowH)));
-  return Math.min(geo.count - 1, row * COLS + col);
+  return Math.min(geo.count - 1, row * geo.cols + col);
 };
 
 /** Named cell component — stable hook order under the React Compiler. */
@@ -166,6 +169,7 @@ export const DraggableGrid = <T extends { id: string }>({
   onReorder,
   onPressItem,
   cellAspect = 4 / 3,
+  cols = 3,
   renderCell,
   renderClone,
 }: DraggableGridProps<T>) => {
@@ -180,10 +184,10 @@ export const DraggableGrid = <T extends { id: string }>({
   // onEnd + onFinalize both call onDrop — this ref makes the commit run once.
   const committedRef = useRef(true);
 
-  const cellW = gridW > 0 ? (gridW - 2 * PAD - (COLS - 1) * GAP) / COLS : 0;
+  const cellW = gridW > 0 ? (gridW - 2 * PAD - (cols - 1) * GAP) / cols : 0;
   const mediaH = cellW * cellAspect;
   const cellH = mediaH + CELL_EXTRA_H;
-  const geo: CellGeometry = { cellW, cellH, rowH: cellH + GAP, count: items.length, mediaH };
+  const geo: CellGeometry = { cellW, cellH, rowH: cellH + GAP, count: items.length, mediaH, cols };
 
   const handleDragStart = useCallback((id: string) => {
     committedRef.current = false;
@@ -209,7 +213,7 @@ export const DraggableGrid = <T extends { id: string }>({
   }));
 
   const activeItem = activeId ? items.find((item) => item.id === activeId) : undefined;
-  const rows = Math.ceil(items.length / COLS);
+  const rows = Math.ceil(items.length / cols);
 
   return (
     <View

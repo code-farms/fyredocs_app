@@ -22,6 +22,7 @@ import {
   renderPdfPage,
 } from '@/lib/pdf/raster';
 import { getThumb, peekThumb } from '@/lib/pdf/thumbCache';
+import { breakpointFor } from '@/hooks/useBreakpoint';
 import { onMemoryWarning } from '@/lib/memoryPressure';
 import { enqueue } from '@/lib/toastQueue';
 import { themeBackdrop } from '@/lib/viewerThemes';
@@ -53,6 +54,11 @@ const ZOOM_MAX_EDGE = 4096;
 const THUMB_EDGE = 240;
 /** Rendered-page LRU cap: ~12 bitmaps ≈ tens of MB of cache files, sane. */
 const RENDER_CACHE_CAP = 12;
+/** Width of the expanded-layout persistent thumbnail rail (Phase 18). */
+const PERSISTENT_RAIL_W = 96;
+/** Below this window height the bottom thumb rail costs more than it gives
+ *  (phone landscape) — DESIGN.md Breakpoints height rule. */
+const MIN_RAIL_HEIGHT = 500;
 
 type Status = 'loading' | 'ready' | 'locked' | 'unavailable' | 'error';
 
@@ -327,10 +333,17 @@ export default function ViewerScreen() {
     );
     return () => clearTimeout(t);
   }, [paged]);
+  // Master-detail (Phase 18): expanded windows keep a persistent vertical
+  // thumbnail rail; compact/medium keep the chrome-toggled bottom rail —
+  // hidden entirely when height is scarce (phone landscape, DESIGN.md rule).
+  const persistentRail =
+    breakpointFor(window.width) === 'expanded' && isPdf && pageCount > 1 && !!docId;
+  const contentW = persistentRail ? window.width - PERSISTENT_RAIL_W : window.width;
+
   // Scroll mode: fit width. Paged mode: fit the whole page in the window.
-  const pageW = paged ? Math.min(window.width, window.height / aspect) : window.width;
+  const pageW = paged ? Math.min(contentW, window.height / aspect) : contentW;
   const pageH = pageW * aspect;
-  const cellW = paged ? window.width : pageW;
+  const cellW = paged ? contentW : pageW;
   const cellH = paged ? window.height : pageH;
 
   const backdropKind = themeBackdrop(prefs.viewerTheme);
@@ -417,9 +430,42 @@ export default function ViewerScreen() {
   const pages = Array.from({ length: pageCount }, (_, i) => i);
 
   return (
-    <View className="flex-1" style={{ backgroundColor: backdropColor }}>
+    <View className="flex-1 flex-row" style={{ backgroundColor: backdropColor }}>
       <Stack.Screen options={{ headerShown: false }} />
       <StatusBar hidden={!chromeVisible} />
+
+      {/* Master-detail (Phase 18): persistent vertical rail on expanded —
+          always visible, independent of the chrome toggle. */}
+      {persistentRail ? (
+        <View
+          className="border-r pt-14"
+          style={{
+            width: PERSISTENT_RAIL_W,
+            borderColor: colors.border,
+            backgroundColor: withAlpha(colors.background, 0.92),
+          }}>
+          <FlatList
+            data={pages}
+            keyExtractor={(i) => `r${i}`}
+            showsVerticalScrollIndicator={false}
+            initialNumToRender={10}
+            windowSize={5}
+            contentContainerClassName="gap-2 px-2 pb-8 pt-2 items-center"
+            renderItem={({ item: index }) => (
+              <ThumbCell
+                docUri={absUriRef.current}
+                docId={docId ?? ''}
+                index={index}
+                aspect={aspect}
+                active={index === currentPage}
+                onPress={() => jumpTo(index)}
+              />
+            )}
+          />
+        </View>
+      ) : null}
+
+      <View className="flex-1">
 
       <FlatList
         ref={listRef}
@@ -442,8 +488,8 @@ export default function ViewerScreen() {
         onViewableItemsChanged={onViewableItemsChanged}
         viewabilityConfig={{ itemVisiblePercentThreshold: 55 }}
         getItemLayout={(_, index) => ({
-          length: paged ? window.width : cellH,
-          offset: (paged ? window.width : cellH) * index,
+          length: paged ? contentW : cellH,
+          offset: (paged ? contentW : cellH) * index,
           index,
         })}
         renderItem={({ item: index }) => (
@@ -554,8 +600,10 @@ export default function ViewerScreen() {
             ) : null}
           </View>
 
-          {/* Thumbnail rail — the read-aloud dock takes its slot while open */}
-          {isPdf && pageCount > 1 && !ttsOpen ? (
+          {/* Bottom thumbnail rail — compact/medium only (expanded has the
+              persistent left rail); hidden when height is scarce (phone
+              landscape); the read-aloud dock takes its slot while open */}
+          {isPdf && pageCount > 1 && !ttsOpen && !persistentRail && window.height >= MIN_RAIL_HEIGHT ? (
             <View
               className="absolute bottom-0 left-0 right-0 pb-8 pt-2"
               style={{ backgroundColor: withAlpha(colors.background, 0.92) }}>
@@ -673,6 +721,7 @@ export default function ViewerScreen() {
         )}
         <View className="pb-2" />
       </BottomSheet>
+      </View>
     </View>
   );
 }

@@ -4,6 +4,7 @@ import { Stack, useLocalSearchParams, useNavigation, useRouter } from 'expo-rout
 import { useQueryClient } from '@tanstack/react-query';
 import { Copy, FileX2, ImagePlus, Plus, Redo2, RotateCw, Trash2, Undo2 } from 'lucide-react-native';
 
+import { gridColumns, useBreakpoint } from '@/hooks/useBreakpoint';
 import { useLocalDocument } from '@/hooks/useLibrary';
 import { pickImages } from '@/lib/filePicker';
 import { isFlagEnabled } from '@/lib/flags';
@@ -58,6 +59,7 @@ export default function EditPagesScreen() {
   const navigation = useNavigation();
   const { docId } = useLocalSearchParams<{ docId: string }>();
   const queryClient = useQueryClient();
+  const breakpoint = useBreakpoint();
   const doc = useLocalDocument(docId ?? '');
 
   const [status, setStatus] = useState<Status>('loading');
@@ -294,6 +296,7 @@ export default function EditPagesScreen() {
             items={plan}
             onReorder={(from, to) => apply(movePage(plan, from, to))}
             onPressItem={setSheetSpecId}
+            cols={gridColumns(breakpoint, 'pages')}
             renderCell={(spec, index, geo) => (
               <>
                 <SpecThumb spec={spec} geo={geo} docUri={absUri} docId={docId ?? ''} rasterOk={rasterOk} />

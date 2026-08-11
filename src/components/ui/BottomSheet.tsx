@@ -11,6 +11,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { breakpointFor } from '@/hooks/useBreakpoint';
 import { Heading } from '@/components/ui/Typography';
 
 /**
@@ -60,8 +61,12 @@ export const BottomSheet = ({
   dismissable = true,
 }: BottomSheetProps) => {
   const insets = useSafeAreaInsets();
-  const { height: winH } = useWindowDimensions();
+  const { height: winH, width: winW } = useWindowDimensions();
   const reduceMotion = useReducedMotion();
+  // Expanded windows (Phase 18) get a centred dialog card instead of a
+  // full-width bottom dock — a stretched 1024dp sheet is the worst tablet
+  // tell. Every ActionSheet/ConfirmSheet/picker inherits through here.
+  const dialog = breakpointFor(winW) === 'expanded';
 
   const [rendered, setRendered] = useState(visible);
   const translateY = useSharedValue(winH);
@@ -85,8 +90,10 @@ export const BottomSheet = ({
       const t = setTimeout(() => {
         setRendered(true);
         backdrop.value = withTiming(1, { duration: 200 });
-        translateY.value = reduceMotion ? 0 : winH;
-        if (!reduceMotion) {
+        // Dialog mode fades in place (the slide belongs to the bottom dock);
+        // reduced motion takes the same path.
+        translateY.value = reduceMotion || dialog ? 0 : winH;
+        if (!reduceMotion && !dialog) {
           translateY.value = withTiming(0, { duration: 220 });
         }
       }, 0);
@@ -95,7 +102,7 @@ export const BottomSheet = ({
     if (!rendered) return;
     // Exit: animate out, then unmount the Modal and notify.
     backdrop.value = withTiming(0, { duration: EXIT_MS });
-    if (reduceMotion) {
+    if (reduceMotion || dialog) {
       const t = setTimeout(finishClose, EXIT_MS);
       return () => clearTimeout(t);
     }
@@ -103,14 +110,14 @@ export const BottomSheet = ({
       if (finished) runOnJS(finishClose)();
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- rendered is output state, not an input
-  }, [visible, reduceMotion, winH, backdrop, translateY, finishClose]);
+  }, [visible, reduceMotion, dialog, winH, backdrop, translateY, finishClose]);
 
   // The gesture callbacks below mutate the Reanimated shared value — that is
   // the library's designed API, not a render-phase mutation: the callbacks
   // run as UI-thread worklets on touch events. The immutability rule can't
   // see that boundary, hence the scoped disables.
   const pan = Gesture.Pan()
-    .enabled(dismissable && !reduceMotion)
+    .enabled(dismissable && !reduceMotion && !dialog)
     .onUpdate((e) => {
       // Downward only — the sheet never drags above its resting point.
       // eslint-disable-next-line react-hooks/immutability
@@ -141,7 +148,7 @@ export const BottomSheet = ({
       onRequestClose={() => {
         if (dismissable) onClose();
       }}>
-      <GestureHandlerRootView className="flex-1 justify-end">
+      <GestureHandlerRootView className={dialog ? 'flex-1 items-center justify-center' : 'flex-1 justify-end'}>
         <Animated.View style={[{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }, backdropStyle]}>
           <Pressable
             accessibilityLabel="Close"
@@ -152,16 +159,19 @@ export const BottomSheet = ({
           />
         </Animated.View>
         <GestureDetector gesture={pan}>
-          <Animated.View style={sheetStyle}>
+          <Animated.View style={dialog ? backdropStyle : sheetStyle}>
             <View
-              className="rounded-t-2xl bg-card px-4 pt-2"
+              className={dialog ? 'rounded-2xl bg-card px-4 pt-4' : 'rounded-t-2xl bg-card px-4 pt-2'}
               style={{
-                paddingBottom: insets.bottom + 12,
+                paddingBottom: dialog ? 16 : insets.bottom + 12,
                 maxHeight: winH * maxHeightFraction,
+                ...(dialog ? { width: Math.min(560, winW - 48) } : null),
               }}>
-              <View className="mb-2 items-center">
-                <View className="h-1 w-10 rounded-full bg-muted-foreground/30" />
-              </View>
+              {dialog ? null : (
+                <View className="mb-2 items-center">
+                  <View className="h-1 w-10 rounded-full bg-muted-foreground/30" />
+                </View>
+              )}
               {title ? (
                 <Heading level="h3" className="mb-3">
                   {title}

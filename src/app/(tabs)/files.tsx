@@ -31,6 +31,8 @@ import { StatusBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { confirm } from '@/components/ui/ConfirmSheet';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { useBreakpoint } from '@/hooks/useBreakpoint';
+import { DocumentDetail } from '@/components/library/DocumentDetail';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { IconButton } from '@/components/ui/IconButton';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -89,6 +91,9 @@ export default function FilesScreen() {
 
   const [view, setView] = useState<FilesView>('device');
   const [q, setQ] = useState('');
+  // Two-pane library (Phase 18): expanded windows select in place.
+  const twoPane = useBreakpoint() === 'expanded';
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   // ── Device state ──────────────────────────────────────────────────────────
   const [folderId, setFolderId] = useState<string | 'root'>('root');
@@ -505,10 +510,13 @@ export default function FilesScreen() {
               archived={doc.archived}
               onPress={() =>
                 // Text-search hits are a READING intent — open the viewer
-                // (Phase 11); plain rows keep the management detail.
+                // (Phase 11); plain rows keep the management detail — shown
+                // in the side pane on expanded windows (Phase 18).
                 item.kind === 'textMatch'
                   ? openDocument(router, doc)
-                  : router.push({ pathname: '/library/[id]', params: { id: doc.id } })
+                  : twoPane
+                    ? setSelectedId(doc.id)
+                    : router.push({ pathname: '/library/[id]', params: { id: doc.id } })
               }
               onToggleFavorite={() =>
                 libMut.update.mutate({ id: doc.id, patch: { favorite: !doc.favorite } })
@@ -765,7 +773,34 @@ export default function FilesScreen() {
         ) : null}
       </View>
 
-      {view === 'device' ? renderDeviceList() : view === 'cloud' ? renderCloudList() : renderTrashList()}
+      {view === 'device' ? (
+        twoPane ? (
+          // Two-pane library (Phase 18): list + detail side by side on
+          // expanded windows; row presses select instead of navigating.
+          <View className="flex-1 flex-row">
+            <View className="border-r" style={{ flex: 2, borderColor: colors.border }}>
+              {renderDeviceList()}
+            </View>
+            <View style={{ flex: 3 }}>
+              {selectedId ? (
+                <DocumentDetail
+                  key={selectedId}
+                  id={selectedId}
+                  onTrashed={() => setSelectedId(null)}
+                />
+              ) : (
+                <EmptyState title="Select a document" subtitle="Its details appear here." />
+              )}
+            </View>
+          </View>
+        ) : (
+          renderDeviceList()
+        )
+      ) : view === 'cloud' ? (
+        renderCloudList()
+      ) : (
+        renderTrashList()
+      )}
 
       {/* ── Sheets & prompts (device) ── */}
       <SortFilterSheet

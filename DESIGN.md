@@ -99,6 +99,40 @@ Entitlement honesty: `isEntitled()` reads the `premiumFeatures` flag. There
 is NO billing integration and no plan gate — never render a paywall around
 it, and say so in any UI copy that references premium.
 
+## Breakpoints (Phase 18)
+
+Window-size classes, one source of truth in `src/hooks/useBreakpoint.ts` and
+pinned against this table by `src/hooks/__tests__/breakpoint.test.ts` — edit
+both together or the test names the drift.
+
+| Class    | Window width (dp) | Layout intent                                  |
+| -------- | ----------------- | ---------------------------------------------- |
+| compact  | < 600             | Phone layouts, bottom sheets, stacked panes    |
+| medium   | 600–839           | Wider grids; still single-pane                 |
+| expanded | ≥ 840             | Two-pane library, persistent viewer rail, centred dialogs |
+
+Rules:
+
+- Breakpoints are **SIZE-driven, never device-driven** — no `Platform.isPad`,
+  no `Device.isTablet`, ever (the test scans src/ for them). An iPad Slide
+  Over window is phone-width and must get the compact layout; a Split View
+  resize must re-derive live, which `useWindowDimensions` gives for free.
+- Grid column counts come from `gridColumns(breakpoint, kind)` — don't
+  hardcode `numColumns`/`cols` per screen.
+- Height matters too where vertical space is scarce: the viewer hides its
+  bottom thumb rail when `height < 500` (phone landscape).
+
+### Landscape audit (Phase 18 — code inspection; device pass pending)
+
+| Screen | Landscape | Notes |
+| --- | --- | --- |
+| Viewer (scroll + paged) | ✅ | Page math is window-driven; paged mode fits whole page. Bottom rail hidden < 500dp height; expanded gets the persistent left rail |
+| Scanner / crop | ✅ by design | Self-locks portrait (`src/lib/orientation.ts`) — the live-quad overlay assumes the portrait 4:3 grid |
+| Annotate overview + page editor | ✅ | Letterboxes via container measurements |
+| Library / detail / settings / tools | ✅ | ScrollViews, no fixed heights found |
+| Sheets (BottomSheet/ActionSheet/Confirm) | ✅ | Expanded widths get centred dialogs; compact landscape keeps the sheet with `maxHeightFraction` |
+| _Device pass_ | ⏳ | Fill in on hardware alongside PERF.md's ledger |
+
 ## Accessibility baseline
 
 - Icon-only controls: use `IconButton`, or set `accessibilityRole="button"` +

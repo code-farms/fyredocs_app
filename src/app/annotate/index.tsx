@@ -15,6 +15,7 @@ import { useAnnotateSession } from '@/context/AnnotateSessionContext';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { useJob } from '@/hooks/useJob';
 import { useLocalDocument } from '@/hooks/useLibrary';
+import { gridColumns, useBreakpoint } from '@/hooks/useBreakpoint';
 import { ANNOTATE_MAX_PAGES } from '@/lib/budgets';
 import { serializeDocument, parseDocument } from '@/lib/annotate/annotationsJson';
 import { loadDrafts } from '@/lib/annotate/drafts';
@@ -72,6 +73,7 @@ export default function AnnotateIndexScreen() {
   const { isAuthenticated } = useAuth();
   const { activeOrgId } = useActiveOrg();
   const session = useAnnotateSession();
+  const overviewCols = gridColumns(useBreakpoint(), 'annotate');
 
   const doc = useLocalDocument(docId ?? '');
   const [phase, setPhase] = useState<Phase>('loading');
@@ -539,7 +541,10 @@ export default function AnnotateIndexScreen() {
       <FlatList
         data={session.pageUris}
         keyExtractor={(_, i) => String(i)}
-        numColumns={2}
+        // Breakpoint-driven columns (Phase 18); the key remounts the list —
+        // RN cannot change numColumns in place.
+        key={`grid-${overviewCols}`}
+        numColumns={overviewCols}
         columnWrapperClassName="gap-3"
         contentContainerClassName="gap-3 p-4 pb-12"
         ListHeaderComponent={
