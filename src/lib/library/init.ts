@@ -5,6 +5,8 @@
  * must not take the whole app down.
  */
 
+import { sweepCacheDir } from '@/lib/cachePurge';
+
 import { ready } from './db';
 import { purgeExpiredTrash, sweepOrphanFiles } from './store';
 
@@ -18,9 +20,12 @@ export const initLibrary = (): void => {
     } catch (e) {
       console.warn('[library] init failed', e);
     }
-    // Orphan sweep is pure housekeeping — defer it well past startup.
+    // Orphan + secure-temp sweeps are pure housekeeping — defer them well
+    // past startup. At boot+10s no scan/annotate session or viewer holds
+    // cache files, so the boot sweep can be aggressive (Phase 16).
     setTimeout(() => {
       void sweepOrphanFiles().catch(() => {});
+      void sweepCacheDir('boot').catch(() => {});
     }, 10_000);
   })();
 };

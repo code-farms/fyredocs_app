@@ -6,7 +6,8 @@ import { Bell, KeyRound, Trash2 } from 'lucide-react-native';
 
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { getLastBackupAt, runBackup } from '@/lib/backup';
-import { formatRelative } from '@/lib/format';
+import { formatBytes, formatRelative } from '@/lib/format';
+import { sweepCacheDir } from '@/lib/cachePurge';
 
 import { usePreferences } from '@/context/PreferencesContext';
 import { useAuth } from '@/auth/authContext';
@@ -161,6 +162,36 @@ const TtsVoiceRow = () => {
         />
       ) : null}
     </>
+  );
+};
+
+/** Manual secure-temp sweep (Phase 16) with the cache-honesty caption: the
+ *  cache dir is NOT protected by the app's encrypted database and never was
+ *  — OS device encryption is the real protection (the secure-delete framing). */
+const ClearCacheRow = () => {
+  const [running, setRunning] = useState(false);
+  const [statusLine, setStatusLine] = useState('');
+
+  const run = async () => {
+    setRunning(true);
+    try {
+      const { bytes } = await sweepCacheDir('boot');
+      setStatusLine(bytes > 0 ? `Freed ${formatBytes(bytes)}` : 'Nothing to clear');
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <SettingsRow
+      label={running ? 'Clearing…' : 'Clear temporary files'}
+      caption={
+        statusLine ||
+        'Temporary scan and tool files live in the app cache, which is not protected by the app — your device’s OS encryption is what protects it. Cleared automatically at launch.'
+      }
+      onPress={running ? undefined : () => void run()}
+      last
+    />
   );
 };
 
@@ -323,8 +354,8 @@ export default function SettingsScreen() {
             caption="Overwrite file contents before deleting. Modern flash storage can keep remnants — the OS's device encryption is the real protection."
             value={prefs.secureDelete}
             onValueChange={(v) => setPref('secureDelete', v)}
-            last
           />
+          <ClearCacheRow />
         </Card>
       </SettingsSection>
 

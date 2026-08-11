@@ -93,15 +93,52 @@ describe('normalizeOptions: image-to-pdf', () => {
 });
 
 describe('normalizeOptions: password-protect', () => {
-  it('requires a password and sends only { password }', () => {
+  const DEFAULTS = {
+    allowPrint: true,
+    allowCopy: false,
+    allowModify: false,
+    allowAnnotate: false,
+    allowAssemble: false,
+  };
+
+  it('requires a password and emits the legacy shape with explicit permissions', () => {
     expect(() => norm('password-protect', {})).toThrow(/password/i);
-    expect(norm('password-protect', { password: 'hunter2' })).toEqual({ password: 'hunter2' });
+    expect(norm('password-protect', { password: 'hunter2' })).toEqual({
+      password: 'hunter2',
+      permissions: DEFAULTS,
+    });
   });
 
   it('a collected confirmation must match (mismatch was silently ignored pre-Phase 14)', () => {
-    expect(() => norm('password-protect', { password: 'a', confirmPassword: 'b' })).toThrow(/match/i);
-    expect(norm('password-protect', { password: 'a', confirmPassword: 'a' })).toEqual({
-      password: 'a',
+    expect(() => norm('password-protect', { password: 'abcd', confirmPassword: 'bcde' })).toThrow(/match/i);
+    expect(norm('password-protect', { password: 'abcd', confirmPassword: 'abcd' })).toEqual({
+      password: 'abcd',
+      permissions: DEFAULTS,
     });
+  });
+
+  it('enforces the backend 4–128 length bounds on both passwords', () => {
+    expect(() => norm('password-protect', { password: 'abc' })).toThrow(/4/);
+    expect(() => norm('password-protect', { password: 'x'.repeat(129) })).toThrow(/128/);
+    expect(() => norm('password-protect', { password: 'abcd', ownerPassword: 'abc' })).toThrow(/Permissions password/);
+  });
+
+  it('a permissions password switches to the split shape — never both styles', () => {
+    const out = norm('password-protect', {
+      password: 'open1234',
+      ownerPassword: 'admin1234',
+      permissions: { ...DEFAULTS, allowCopy: true },
+    });
+    expect(out).toEqual({
+      userPassword: 'open1234',
+      ownerPassword: 'admin1234',
+      permissions: { ...DEFAULTS, allowCopy: true },
+    });
+  });
+
+  it('explicit permissions pass through unchanged in the legacy shape', () => {
+    expect(
+      norm('password-protect', { password: 'abcd', permissions: { ...DEFAULTS, allowPrint: false } })
+    ).toEqual({ password: 'abcd', permissions: { ...DEFAULTS, allowPrint: false } });
   });
 });

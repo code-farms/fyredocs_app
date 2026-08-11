@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Image, Switch, Text, View } from 'react-native';
 
-import { ToolDefinition } from '@/types';
+import { PdfPermissionToggles, ToolDefinition } from '@/types';
 import { signatureDataUrl, type SavedSignature } from '@/lib/annotate/signatures';
 import { isFlagEnabled } from '@/lib/flags';
+import { DEFAULT_PDF_PERMISSIONS } from '@/lib/jobOptions';
 import { toAbsoluteUri } from '@/lib/library/files';
 import { toast } from '@/lib/toast';
 import { HUD } from '@/theme/colors';
@@ -100,6 +101,52 @@ const SignOptions = ({ value, set }: { value: Options; set: (patch: Options) => 
       {sheetOpen ? (
         <SignatureSheet visible onClose={() => setSheetOpen(false)} onSelect={(sig) => void choose(sig)} />
       ) : null}
+    </View>
+  );
+};
+
+/**
+ * protect-pdf options (Phase 16): open password + confirm, advisory
+ * permission toggles, and an optional distinct permissions (owner) password.
+ * Writes {password, confirmPassword, ownerPassword, permissions} — jobOptions'
+ * password-protect case decides the wire shape (legacy vs the
+ * userPassword/ownerPassword split).
+ */
+const ProtectOptions = ({ value, set }: { value: Options; set: (patch: Options) => void }) => {
+  const permissions = (value.permissions as PdfPermissionToggles | undefined) ?? DEFAULT_PDF_PERMISSIONS;
+  const toggle = (key: keyof PdfPermissionToggles) => (v: boolean) =>
+    set({ permissions: { ...permissions, [key]: v } });
+
+  const row = (label: string, key: keyof PdfPermissionToggles) => (
+    <View className="mt-3 flex-row items-center justify-between">
+      <Text className="text-sm font-medium text-foreground">{label}</Text>
+      <Switch value={permissions[key]} onValueChange={toggle(key)} />
+    </View>
+  );
+
+  return (
+    <View>
+      <Label>Password to open</Label>
+      <Input value={(value.password as string) ?? ''} onChangeText={(t) => set({ password: t })} secureTextEntry />
+      <Label>Confirm password</Label>
+      <Input value={(value.confirmPassword as string) ?? ''} onChangeText={(t) => set({ confirmPassword: t })} secureTextEntry />
+      <Label>Permissions</Label>
+      {row('Allow printing', 'allowPrint')}
+      {row('Allow copying text', 'allowCopy')}
+      {row('Allow changes', 'allowModify')}
+      {row('Allow comments & form filling', 'allowAnnotate')}
+      {row('Allow page reorganization', 'allowAssemble')}
+      <Label>Permissions password (optional)</Label>
+      <Input
+        value={(value.ownerPassword as string) ?? ''}
+        onChangeText={(t) => set({ ownerPassword: t })}
+        secureTextEntry
+        placeholder="Same as open password"
+      />
+      <Text className="mt-2 text-xs text-muted-foreground">
+        Permissions are advisory — PDF apps can choose to ignore them. Only the open password
+        actually stops someone from opening the file.
+      </Text>
     </View>
   );
 };
@@ -287,14 +334,7 @@ export const ToolOptionsPanel = ({ tool, value, onChange }: Props) => {
       );
 
     case 'password':
-      return (
-        <View>
-          <Label>Password</Label>
-          <Input value={(value.password as string) ?? ''} onChangeText={(t) => set({ password: t })} secureTextEntry />
-          <Label>Confirm password</Label>
-          <Input value={(value.confirmPassword as string) ?? ''} onChangeText={(t) => set({ confirmPassword: t })} secureTextEntry />
-        </View>
-      );
+      return <ProtectOptions value={value} set={set} />;
 
     case 'unlock':
       return (

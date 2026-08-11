@@ -699,6 +699,17 @@ export const TOOLS: Record<ToolId, ToolDefinition> = {
     navGroup: 'security',
     keywords: ['encrypt', 'lock', 'password', 'secure'],
     optionsPanel: 'password',
+    // Phase 16: advisory permission toggles, printing-only by default
+    // (mirrors DEFAULT_PDF_PERMISSIONS in src/lib/jobOptions.ts).
+    defaultOptions: {
+      permissions: {
+        allowPrint: true,
+        allowCopy: false,
+        allowModify: false,
+        allowAnnotate: false,
+        allowAssemble: false,
+      },
+    },
     popular: true,
     actionLabel: (count) => (count > 1 ? `Protect ${count} PDFs` : 'Protect PDF'),
   },

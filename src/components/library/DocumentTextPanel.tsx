@@ -8,6 +8,7 @@ import type { JobResult, PickedFile, ToolOptions } from '@/types';
 import { useDocumentText, useLibraryMutations } from '@/hooks/useLibrary';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { useJob } from '@/hooks/useJob';
+import { getDocPermissions } from '@/lib/library/docPermissions';
 import { saveJobResultToLibrary, saveTextToLibrary } from '@/lib/library/importers';
 import { toAbsoluteUri } from '@/lib/library/files';
 import type { LocalDocument } from '@/lib/library/types';
@@ -111,6 +112,12 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
 
   const onCopy = async () => {
     if (!text.data) return;
+    // Phase 16: honour the source document's copy-extraction permission —
+    // getDocPermissions is null (fail-open) for non-PDFs and probe failures.
+    if ((await getDocPermissions(doc))?.copy === false) {
+      toast.info("Copying text is restricted by this document's permissions.");
+      return;
+    }
     try {
       await copyToClipboard(text.data.content);
       toast.success('Copied to clipboard');

@@ -33,6 +33,7 @@ import {
   useLocalTags,
 } from '@/hooks/useLibrary';
 import { confirm } from '@/components/ui/ConfirmSheet';
+import { getDocPermissions } from '@/lib/library/docPermissions';
 import { toAbsoluteUri } from '@/lib/library/files';
 import { folderPath } from '@/lib/library/queryBuilder';
 import { shareLocalFile } from '@/lib/download';
@@ -168,6 +169,12 @@ export default function LibraryDocumentScreen() {
   };
 
   const onPrint = async () => {
+    // Phase 16: honour the document's advisory permission bits — with an
+    // explanation, never a silently greyed button.
+    if ((await getDocPermissions(document))?.print === false) {
+      toast.info("Printing is restricted by this document's permissions.");
+      return;
+    }
     try {
       await printFile(toAbsoluteUri(document.filePath));
     } catch {
@@ -195,10 +202,17 @@ export default function LibraryDocumentScreen() {
             label: 'Share as images (PNG/JPG/TIFF)',
             icon: ImageIcon,
             onPress: () =>
-              router.push({
-                pathname: '/tool/[toolId]',
-                params: { toolId: 'pdf-to-image', docId: document.id },
-              }),
+              void (async () => {
+                // Phase 16: exporting page images is a copy-extraction.
+                if ((await getDocPermissions(document))?.copy === false) {
+                  toast.info("Exporting pages as images is restricted by this document's permissions.");
+                  return;
+                }
+                router.push({
+                  pathname: '/tool/[toolId]',
+                  params: { toolId: 'pdf-to-image', docId: document.id },
+                });
+              })(),
           },
         ]
       : []),

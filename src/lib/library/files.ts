@@ -145,17 +145,22 @@ export const deleteLibraryFile = (relPath: string, opts?: { secure?: boolean }):
   try {
     const file = fileFor(relPath);
     if (!file.exists) return;
-    if (opts?.secure) {
-      try {
-        const size = file.size ?? 0;
-        if (size > 0) file.write(new Uint8Array(size));
-      } catch {
-        // Overwrite failed (locked/odd file) — the delete below still runs.
-      }
-    }
+    if (opts?.secure) secureWipeFile(file);
     file.delete();
   } catch {
     // Orphaned bytes are reclaimed by sweepOrphans; never fail a purge over this.
+  }
+};
+
+/** Zero-fills a file's bytes in place — Phase 8's honest-best-effort logical
+ *  overwrite, extracted in Phase 16 so the cache purge can reuse it. Never
+ *  throws: a failed overwrite (locked/odd file) still lets the delete run. */
+export const secureWipeFile = (file: File): void => {
+  try {
+    const size = file.size ?? 0;
+    if (size > 0) file.write(new Uint8Array(size));
+  } catch {
+    // Best-effort by contract.
   }
 };
 

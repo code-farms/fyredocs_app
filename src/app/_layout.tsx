@@ -37,6 +37,7 @@ import { AuthProvider, useAuth } from '@/auth/authContext';
 import { ActiveOrgProvider } from '@/context/ActiveOrgContext';
 import { PreferencesProvider } from '@/context/PreferencesContext';
 import { useAutoBackup } from '@/hooks/useAutoBackup';
+import { useCacheSweep } from '@/hooks/useCacheSweep';
 import { loadFlags, refreshRemoteFlags } from '@/lib/flags';
 import { AppLockGate } from '@/auth/AppLock';
 import { ThemeProvider } from '@/theme/ThemeContext';
@@ -61,6 +62,8 @@ function RootNavigator() {
   const router = useRouter();
   // Foreground auto-backup (Phase 9) — no-op for guests / when off.
   useAutoBackup();
+  // Secure-temp sweep on backgrounding (Phase 16); boot sweep is in initLibrary.
+  useCacheSweep();
 
   // Feature flags (Phase 10): hydrate the cache, then refresh from the
   // gateway — both fail-open, deferred a tick off the first render.

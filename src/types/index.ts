@@ -243,14 +243,25 @@ export interface WatermarkOptions {
   color?: string;
 }
 
+/** Advisory PDF permission toggles (PDF Table 22 bits — any viewer can
+ *  ignore them; only the open password actually gates opening). Canonical
+ *  key is allowModify; the backend also accepts the web's legacy allowEdit. */
+export interface PdfPermissionToggles {
+  allowPrint: boolean;
+  allowCopy: boolean;
+  allowModify: boolean;
+  allowAnnotate: boolean;
+  allowAssemble: boolean;
+}
+
 export interface PasswordProtectOptions {
+  /** The open (user) password. */
   password: string;
-  confirmPassword: string;
-  permissions?: {
-    allowPrint: boolean;
-    allowCopy: boolean;
-    allowEdit: boolean;
-  };
+  confirmPassword?: string;
+  /** Optional distinct permissions password — when set, normalizeOptions
+   *  emits the userPassword/ownerPassword split form (Phase 16). */
+  ownerPassword?: string;
+  permissions?: PdfPermissionToggles;
 }
 
 export interface OcrOptions {

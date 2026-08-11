@@ -22,7 +22,7 @@ import {
   type PageSpec,
   type SrcPageSize,
 } from '@/lib/pdf/pagePlan';
-import { pdfRasterAvailable, renderPdfPage } from '@/lib/pdf/raster';
+import { closePdf, pdfRasterAvailable, renderPdfPage } from '@/lib/pdf/raster';
 import { applyPagePlan, readPdfPageInfo, WRITER_MAX_BYTES, type NormalizedImage } from '@/lib/pdf/writer';
 import { getPreferences } from '@/lib/preferences';
 import { toast } from '@/lib/toast';
@@ -122,6 +122,16 @@ export default function EditPagesScreen() {
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot on doc load
   }, [doc.isLoading, doc.data?.id]);
+
+  // Release the native renderer's page files on leave (Phase 16 leak fix:
+  // on iOS rendered pages land at the Documents root until closePdf runs —
+  // the viewer's unmount-close precedent).
+  useEffect(
+    () => () => {
+      if (absUri) void closePdf(absUri);
+    },
+    [absUri]
+  );
 
   // Guard the header back button while edits are unsaved.
   useEffect(() => {

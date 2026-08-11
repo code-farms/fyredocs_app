@@ -47,6 +47,18 @@ describe('resolveDefaultOptions', () => {
     expect(resolveDefaultOptions(getToolById('merge')!, prefs)).toEqual({});
   });
 
+  it('password-protect resolves its Phase 16 permission defaults', () => {
+    expect(resolveDefaultOptions(getToolById('password-protect')!, prefs)).toEqual({
+      permissions: {
+        allowPrint: true,
+        allowCopy: false,
+        allowModify: false,
+        allowAnnotate: false,
+        allowAssemble: false,
+      },
+    });
+  });
+
   it('image-to-pdf resolves its Phase 14 registry defaults (on-device only)', () => {
     expect(resolveDefaultOptions(getToolById('image-to-pdf')!, prefs)).toEqual({
       pageSize: 'auto',

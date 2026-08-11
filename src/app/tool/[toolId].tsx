@@ -156,6 +156,12 @@ export default function ToolScreen() {
       Alert.alert("Passwords don't match", 'Re-enter the confirmation and try again.');
       return true; // handled — stay on configure
     }
+    // Backend contract (Phase 16): 4–128 chars. Rejecting here avoids
+    // building + uploading the PDF only to 400 at job creation.
+    if (password && password.length < 4) {
+      Alert.alert('Password too short', 'Use at least 4 characters.');
+      return true;
+    }
 
     let bytes: Uint8Array;
     try {

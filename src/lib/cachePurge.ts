@@ -1,0 +1,133 @@
+/**
+ * Secure temp purge (Phase 16). The app writes decrypted bytes, rendered
+ * pages, and flattened (redaction-carrying!) JPEGs into the cache from
+ * several places and historically never swept them. This module sweeps
+ * KNOWN filename patterns only — unknown files (picker copies, OS files)
+ * are never touched — with age thresholds that protect live sessions:
+ *
+ * - boot (init.ts, +10s): nothing is live yet, so known prefixes sweep at
+ *   any age. iOS raster strays (bare uuid.png at the DOCUMENTS root — the
+ *   native renderer writes there, not to cache) are also boot-only sweeps.
+ * - background: scan/annotate sessions and the viewer's rendered pages may
+ *   be live, so known prefixes only sweep at ≥12h.
+ * - `libdl_` staging files are in-flight downloads: ≥1h in BOTH contexts.
+ *
+ * Deletion honours the secureDelete preference (zero-fill via Phase 8's
+ * secureWipeFile). Everything is per-file try/catch — pure housekeeping,
+ * never fatal (the init.ts contract).
+ */
+
+import { Directory, File, Paths } from 'expo-file-system';
+
+import { secureWipeFile } from '@/lib/library/files';
+import { getPreferences } from '@/lib/preferences';
+
+export type SweepContext = 'boot' | 'background';
+
+const HOUR_MS = 60 * 60 * 1000;
+const BACKGROUND_MIN_AGE_MS = 12 * HOUR_MS;
+const LIBDL_MIN_AGE_MS = 1 * HOUR_MS;
+
+/** Known cache writers, by filename pattern:
+ *  annotate_ (zip.ts page images), annotated_ (flattenPage bakes — these
+ *  carry burned-in redactions), enhanced_/blank_ (scan session bakes),
+ *  image-to-pdf temp, annotation exports, and downloadToCache's
+ *  `<epochMs>_<name>` files (12+ digits — no user file starts that way). */
+const KNOWN_PATTERNS: RegExp[] = [
+  /^annotate_/,
+  /^annotated_/,
+  /^enhanced_/,
+  /^blank_/,
+  /^image-to-pdf-\d+\.pdf$/,
+  /\.annotations\.(xfdf|json)$/,
+  /^\d{12,}_/,
+];
+
+const LIBDL_PATTERN = /^libdl_\d+$/;
+
+/** Pure sweep decision for a CACHE-root file — exported for tests. */
+export const shouldSweep = (name: string, ageMs: number, context: SweepContext): boolean => {
+  if (LIBDL_PATTERN.test(name)) return ageMs >= LIBDL_MIN_AGE_MS;
+  if (!KNOWN_PATTERNS.some((re) => re.test(name))) return false;
+  return context === 'boot' ? true : ageMs >= BACKGROUND_MIN_AGE_MS;
+};
+
+/** Bare `<uuid>.png` at the Documents ROOT — only the native PDF raster
+ *  module writes these (iOS puts rendered pages there, not in cache; a
+ *  missed closePdf strands them). Never matches `library/` or user names. */
+export const isRasterStray = (name: string): boolean =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.png$/i.test(name);
+
+const removeFile = (file: File, secure: boolean): number => {
+  const size = file.size ?? 0;
+  if (secure) secureWipeFile(file);
+  file.delete();
+  return size;
+};
+
+/**
+ * Sweeps the cache dir (and, at boot, Documents-root raster strays).
+ * Returns what was reclaimed. Never throws.
+ */
+export const sweepCacheDir = async (
+  context: SweepContext
+): Promise<{ removed: number; bytes: number }> => {
+  let removed = 0;
+  let bytes = 0;
+  const secure = getPreferences().secureDelete;
+  const now = Date.now();
+  const ageOf = (file: File): number => {
+    // A null mtime is unknowable — treat as infinitely old (sweepable).
+    const mtime = file.modificationTime;
+    return mtime == null ? Number.POSITIVE_INFINITY : Math.max(0, now - mtime);
+  };
+
+  try {
+    for (const entry of new Directory(Paths.cache).list()) {
+      try {
+        if (entry instanceof File) {
+          if (shouldSweep(entry.name, ageOf(entry), context)) {
+            bytes += removeFile(entry, secure);
+            removed += 1;
+          }
+        } else if (entry instanceof Directory && entry.name === 'ImageManipulator') {
+          // expo-image-manipulator's module-owned output dir: every file in
+          // it is a re-encode temp, so the sweep is name-agnostic (same age
+          // thresholds as the known prefixes).
+          for (const inner of entry.list()) {
+            if (!(inner instanceof File)) continue;
+            const age = ageOf(inner);
+            if (context === 'boot' || age >= BACKGROUND_MIN_AGE_MS) {
+              bytes += removeFile(inner, secure);
+              removed += 1;
+            }
+          }
+        }
+      } catch {
+        // One locked/odd entry must not stop the sweep.
+      }
+    }
+  } catch {
+    // Cache dir unreadable — nothing to sweep.
+  }
+
+  if (context === 'boot') {
+    try {
+      // Top level only — library/ is a Directory entry and never descends.
+      for (const entry of new Directory(Paths.document).list()) {
+        try {
+          if (entry instanceof File && isRasterStray(entry.name)) {
+            bytes += removeFile(entry, secure);
+            removed += 1;
+          }
+        } catch {
+          // Skip; next boot retries.
+        }
+      }
+    } catch {
+      // Documents dir unreadable — skip.
+    }
+  }
+
+  return { removed, bytes };
+};

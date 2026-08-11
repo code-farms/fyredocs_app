@@ -1,11 +1,28 @@
 import type {
+  PasswordProtectOptions,
   PdfMetadataOptions,
+  PdfPermissionToggles,
   ScanToPdfOptions,
   SplitOptions,
   ToolId,
   ToolOptions,
   WatermarkOptions,
 } from '@/types';
+
+/** Wire defaults for protect-pdf permissions — printing allowed, everything
+ *  else off (matches the web UI's defaults and the backend's own fallback).
+ *  Always emitted explicitly: implicit defaults drift silently. */
+export const DEFAULT_PDF_PERMISSIONS: PdfPermissionToggles = {
+  allowPrint: true,
+  allowCopy: false,
+  allowModify: false,
+  allowAnnotate: false,
+  allowAssemble: false,
+};
+
+/** Backend contract (job-service validateProtectOptions): 4–128 chars. */
+const PASSWORD_MIN = 4;
+const PASSWORD_MAX = 128;
 
 /**
  * Translates UI options into each tool's backend payload. Pure (types only)
@@ -104,14 +121,29 @@ export const normalizeOptions = (toolId: ToolId, options: ToolOptions) => {
       };
     }
     case 'password-protect': {
-      const opts = options as { password?: string; confirmPassword?: string };
+      const opts = options as PasswordProtectOptions;
       if (!opts.password) throw new Error('Password is required.');
       // The panel collects a confirmation — when present it must match
       // (it was silently ignored before Phase 14).
       if (opts.confirmPassword !== undefined && opts.confirmPassword !== opts.password) {
         throw new Error("Passwords don't match.");
       }
-      return { password: opts.password };
+      if (opts.password.length < PASSWORD_MIN || opts.password.length > PASSWORD_MAX) {
+        throw new Error(`Password must be ${PASSWORD_MIN}–${PASSWORD_MAX} characters.`);
+      }
+      const ownerPassword = opts.ownerPassword?.trim() ?? '';
+      if (ownerPassword && (ownerPassword.length < PASSWORD_MIN || ownerPassword.length > PASSWORD_MAX)) {
+        throw new Error(`Permissions password must be ${PASSWORD_MIN}–${PASSWORD_MAX} characters.`);
+      }
+      const permissions = opts.permissions ?? DEFAULT_PDF_PERMISSIONS;
+      // Two wire shapes (Phase 16), never mixed — the backend rejects both
+      // password styles together. No distinct permissions password → the
+      // legacy shape, which the backend maps to user == owner; this is also
+      // what keeps the image-to-pdf password chain valid unchanged.
+      if (!ownerPassword) {
+        return { password: opts.password, permissions };
+      }
+      return { userPassword: opts.password, ownerPassword, permissions };
     }
     case 'unlock-pdf': {
       const password = (options as { password?: string }).password;

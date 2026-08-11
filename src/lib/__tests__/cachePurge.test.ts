@@ -1,0 +1,86 @@
+/**
+ * Pins the secure-temp sweep decisions (Phase 16): which filename patterns
+ * sweep in which context at which age. The executor is thin FS glue; the
+ * decisions here are the whole safety argument — live scan/annotate
+ * sessions must survive a background sweep, in-flight downloads must never
+ * be raced, and unknown files are never touched.
+ */
+
+import { isRasterStray, shouldSweep } from '../cachePurge';
+
+// jest hoists mock calls above imports; the require inside the factory is
+// the official AsyncStorage mock recipe (cachePurge → preferences).
+jest.mock('@react-native-async-storage/async-storage', () =>
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock')
+);
+
+const HOUR = 60 * 60 * 1000;
+
+describe('shouldSweep', () => {
+  const KNOWN = [
+    'annotate_doc1_p001.png',
+    'annotated_doc1_0_1754890000000.jpg',
+    'enhanced_page-3_1754890000000.jpg',
+    'blank_1754890000000.jpg',
+    'image-to-pdf-1754890000000.pdf',
+    'Report.annotations.xfdf',
+    'Report.annotations.json',
+    '1754890000000_result.pdf',
+  ];
+
+  it('boot sweeps known patterns at any age', () => {
+    for (const name of KNOWN) {
+      expect(shouldSweep(name, 0, 'boot')).toBe(true);
+    }
+  });
+
+  it('background spares known patterns younger than 12h, sweeps older', () => {
+    for (const name of KNOWN) {
+      expect(shouldSweep(name, 11 * HOUR, 'background')).toBe(false);
+      expect(shouldSweep(name, 13 * HOUR, 'background')).toBe(true);
+    }
+  });
+
+  it('libdl_ staging files need 1h of age in BOTH contexts (in-flight downloads)', () => {
+    expect(shouldSweep('libdl_1754890000000', 0, 'boot')).toBe(false);
+    expect(shouldSweep('libdl_1754890000000', 30 * 60 * 1000, 'boot')).toBe(false);
+    expect(shouldSweep('libdl_1754890000000', 2 * HOUR, 'boot')).toBe(true);
+    expect(shouldSweep('libdl_1754890000000', 30 * 60 * 1000, 'background')).toBe(false);
+    expect(shouldSweep('libdl_1754890000000', 2 * HOUR, 'background')).toBe(true);
+  });
+
+  it('never sweeps unknown names, at any age, in any context', () => {
+    const UNKNOWN = [
+      'somefile.pdf',
+      'IMG_1234.jpg', // picker copy
+      'ImageManipulator', // the subdir is handled separately, never as a name
+      'document.pdf',
+      '123_short-epoch.pdf', // 3 digits — not a downloadToCache prefix
+      'annotations.json', // no ".annotations." infix
+    ];
+    for (const name of UNKNOWN) {
+      expect(shouldSweep(name, 1000 * HOUR, 'boot')).toBe(false);
+      expect(shouldSweep(name, 1000 * HOUR, 'background')).toBe(false);
+    }
+  });
+
+  it('treats unknown mtimes (Infinity age) as sweepable for known patterns', () => {
+    expect(shouldSweep('annotated_x_0_1.jpg', Number.POSITIVE_INFINITY, 'background')).toBe(true);
+    expect(shouldSweep('libdl_1', Number.POSITIVE_INFINITY, 'boot')).toBe(true);
+  });
+});
+
+describe('isRasterStray', () => {
+  it('accepts bare uuid.png (the native renderer’s output)', () => {
+    expect(isRasterStray('a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d.png')).toBe(true);
+    expect(isRasterStray('A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D.PNG'.toLowerCase())).toBe(true);
+  });
+
+  it('rejects everything else at the Documents root', () => {
+    expect(isRasterStray('library')).toBe(false);
+    expect(isRasterStray('foo.png')).toBe(false);
+    expect(isRasterStray('a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d.jpg')).toBe(false);
+    expect(isRasterStray('a1b2c3d4e5f64a7b8c9d0e1f2a3b4c5d.png')).toBe(false); // no dashes
+  });
+});
