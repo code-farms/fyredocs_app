@@ -17,18 +17,19 @@ import { useJob } from '@/hooks/useJob';
 import { useLocalDocument } from '@/hooks/useLibrary';
 import { gridColumns, useBreakpoint } from '@/hooks/useBreakpoint';
 import { ANNOTATE_MAX_PAGES } from '@/lib/budgets';
-import { serializeDocument, parseDocument } from '@/lib/annotate/annotationsJson';
+import { parseDocument } from '@/lib/annotate/annotationsJson';
 import { loadDrafts } from '@/lib/annotate/drafts';
+import { exportAnnotationsFile, type AnnotationExportFormat } from '@/lib/annotate/exportFile';
 import type { Annotation } from '@/lib/annotate/model';
 import { flattenPage, skiaAvailable } from '@/lib/annotate/engine';
 import { pageGeometries } from '@/lib/annotate/pageSpace';
 import { appendAnnotationsToPdf } from '@/lib/annotate/pdfAnnots';
 import { readAnnotationsFromPdf } from '@/lib/annotate/pdfAnnotsRead';
-import { exportXfdf, importXfdf } from '@/lib/annotate/xfdf';
+import { importXfdf } from '@/lib/annotate/xfdf';
 import { unzipPageImages } from '@/lib/annotate/zip';
-import { downloadToCache, shareLocalFile } from '@/lib/download';
+import { downloadToCache } from '@/lib/download';
 import { formatBytes } from '@/lib/format';
-import { readBase64File, toAbsoluteUri, writeTempCacheFile } from '@/lib/library/files';
+import { readBase64File, toAbsoluteUri } from '@/lib/library/files';
 import { linkServerDocument, saveJobResultToLibrary, savePdfToLibrary } from '@/lib/library/importers';
 import { deleteDocumentAnnotations, setPageCount } from '@/lib/library/store';
 import type { LocalDocument } from '@/lib/library/types';
@@ -383,27 +384,17 @@ export default function AnnotateIndexScreen() {
 
   // ── XFDF / JSON export + import (Phase 15) ────────────────────────────────
 
-  const exportAnnotations = async (format: 'xfdf' | 'json') => {
+  const exportAnnotations = async (format: AnnotationExportFormat) => {
     const source = session.doc;
     if (!source || session.annotatedPageCount === 0) {
       toast.info('Nothing to export yet — annotate a page first.');
       return;
     }
+    // The live session holds unpersisted edits, so it — not the drafts table —
+    // is the truth here; everywhere else collectAnnotationsForExport is.
     await session.flushDrafts();
     try {
-      let payload: string;
-      if (format === 'xfdf') {
-        // XFDF coordinates live in PDF user space — needs the page geometry.
-        const pdfDoc = await PDFDocument.load(await readBase64File(source.filePath), {
-          ignoreEncryption: true,
-          updateMetadata: false,
-        });
-        payload = exportXfdf(session.annotations, pageGeometries(pdfDoc));
-      } else {
-        payload = serializeDocument(session.annotations);
-      }
-      const uri = writeTempCacheFile(`${source.name}.annotations.${format}`, payload);
-      await shareLocalFile(uri);
+      await exportAnnotationsFile(source, session.annotations, format);
     } catch {
       toast.error("Couldn't export the annotations — try again.");
     }

@@ -2,7 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Image, Pressable, useWindowDimensions, View, type ViewToken } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Bookmark, BookmarkCheck, ChevronLeft, Info, Search, Settings2, Volume2 } from 'lucide-react-native';
+import {
+  Bookmark,
+  BookmarkCheck,
+  ChevronLeft,
+  Info,
+  Printer,
+  Search,
+  Settings2,
+  Share2,
+  Volume2,
+} from 'lucide-react-native';
 
 import { usePreferences } from '@/context/PreferencesContext';
 import { useBookmarks, useDocumentText, useLibraryMutations, useLocalDocument } from '@/hooks/useLibrary';
@@ -12,6 +22,9 @@ import { isFlagEnabled } from '@/lib/flags';
 import { ttsRateValue, type Preferences } from '@/lib/preferences';
 import { speechAvailable } from '@/lib/speech';
 import { readBase64File, toAbsoluteUri } from '@/lib/library/files';
+import { buildPageSubsetFile, pageExportBlockReason } from '@/lib/library/pageSubset';
+import { shareLocalFile } from '@/lib/download';
+import { printAvailable, printFile } from '@/lib/printing';
 import {
   closePdf,
   openPdf,
@@ -29,6 +42,7 @@ import { onMemoryWarning } from '@/lib/memoryPressure';
 import { enqueue } from '@/lib/toastQueue';
 import { themeBackdrop } from '@/lib/viewerThemes';
 import { HUD, useColors, withAlpha } from '@/theme/colors';
+import { ActionSheet } from '@/components/ui/ActionSheet';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Button } from '@/components/ui/Button';
 import { ErrorState } from '@/components/ui/ErrorState';
@@ -36,6 +50,7 @@ import { IconButton } from '@/components/ui/IconButton';
 import { PromptModal } from '@/components/ui/PromptModal';
 import { Segmented } from '@/components/ui/Segmented';
 import { Text } from '@/components/ui/Typography';
+import { PageRangeSheet } from '@/components/library/PageRangeSheet';
 import { BookmarksSheet } from '@/components/viewer/BookmarksSheet';
 import { ReadAloudBar } from '@/components/viewer/ReadAloudBar';
 import { ViewerPage } from '@/components/viewer/ViewerPage';
@@ -97,6 +112,9 @@ export default function ViewerScreen() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [marksOpen, setMarksOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [rangeOpen, setRangeOpen] = useState(false);
+  const [rangeMode, setRangeMode] = useState<'share' | 'print'>('share');
   const [flashPage, setFlashPage] = useState<number | null>(null);
   const [brightnessTier, setBrightnessTier] = useState<'system' | '35' | '65' | '100'>('system');
   const [ttsOpen, setTtsOpen] = useState(false);
@@ -424,6 +442,43 @@ export default function ViewerScreen() {
     flashTimerRef.current = setTimeout(() => setFlashPage(null), 700);
   };
 
+  // Phase 6: share/print a page range from the reader — the one surface that
+  // knows which page you are ON, so it offers "This page" as a scope.
+  const canBuildRanges = isPdf && !!doc.data && isFlagEnabled('onDevicePdfWriter');
+
+  const openRangeSheet = async (mode: 'share' | 'print') => {
+    if (!doc.data) return;
+    const blocked = await pageExportBlockReason(doc.data, mode);
+    if (blocked) {
+      enqueue('info', blocked);
+      return;
+    }
+    setRangeMode(mode);
+    setRangeOpen(true);
+  };
+
+  const onRangeConfirmed = async (indices: number[]) => {
+    const source = doc.data;
+    if (!source) return;
+    const mode = rangeMode;
+    enqueue('info', 'Preparing…');
+    // Build and hand-off are separate: build errors carry user-facing messages,
+    // while printAsync rejects on dialog-cancel indistinguishably from failure.
+    let uri: string;
+    try {
+      uri = (await buildPageSubsetFile(source, indices)).uri;
+    } catch (e) {
+      enqueue('error', e instanceof Error ? e.message : "Couldn't prepare those pages");
+      return;
+    }
+    try {
+      if (mode === 'print') await printFile(uri);
+      else await shareLocalFile(uri);
+    } catch {
+      // Cancelled, or the OS refused the hand-off — nothing honest to say.
+    }
+  };
+
   const currentBookmark = (bookmarks.data ?? []).find((b) => b.page === currentPage);
   const toggleBookmark = () => {
     if (!docId) return;
@@ -674,6 +729,14 @@ export default function ViewerScreen() {
                   onLongPress={() => setMarksOpen(true)}
                 />
               ) : null}
+              {canBuildRanges ? (
+                <IconButton
+                  icon={Share2}
+                  label="Share or print pages"
+                  size="sm"
+                  onPress={() => setExportOpen(true)}
+                />
+              ) : null}
               {docId ? (
                 <IconButton
                   icon={Info}
@@ -752,6 +815,30 @@ export default function ViewerScreen() {
           onClose={() => setMarksOpen(false)}
           doc={doc.data}
           onJump={jumpAndFlash}
+        />
+      ) : null}
+
+      <ActionSheet
+        visible={exportOpen}
+        onClose={() => setExportOpen(false)}
+        title="Share & print"
+        actions={[
+          { label: 'Share pages…', icon: Share2, onPress: () => void openRangeSheet('share') },
+          ...(printAvailable
+            ? [{ label: 'Print pages…', icon: Printer, onPress: () => void openRangeSheet('print') }]
+            : []),
+        ]}
+      />
+      {rangeOpen && doc.data ? (
+        <PageRangeSheet
+          visible
+          onClose={() => setRangeOpen(false)}
+          doc={doc.data}
+          currentPage={currentPage}
+          pageCountHint={pageCount}
+          title={rangeMode === 'print' ? 'Print pages' : 'Share pages'}
+          confirmLabel={rangeMode === 'print' ? 'Print' : 'Share'}
+          onConfirm={({ indices }) => void onRangeConfirmed(indices)}
         />
       ) : null}
 

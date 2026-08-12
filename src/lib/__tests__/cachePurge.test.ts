@@ -7,6 +7,7 @@
  */
 
 import { isRasterStray, shouldSweep, shouldSweepThumb } from '../cachePurge';
+import { subsetCacheName } from '../library/pageSubset';
 
 // jest hoists mock calls above imports; the require inside the factory is
 // the official AsyncStorage mock recipe (cachePurge → preferences).
@@ -25,6 +26,7 @@ describe('shouldSweep', () => {
     'blank_1754890000000.jpg',
     'image-to-pdf-1754890000000.pdf',
     'extract-chunk-1754890000000.pdf',
+    'pages-1754890000000-Report.pdf',
     'Report.annotations.xfdf',
     'Report.annotations.json',
     '1754890000000_result.pdf',
@@ -59,10 +61,26 @@ describe('shouldSweep', () => {
       'document.pdf',
       '123_short-epoch.pdf', // 3 digits — not a downloadToCache prefix
       'annotations.json', // no ".annotations." infix
+      'my-pages-notes.pdf', // "pages-" must be a PREFIX, not an infix
+      'pages-123-short.pdf', // 3 digits — not a subset stamp
     ];
     for (const name of UNKNOWN) {
       expect(shouldSweep(name, 1000 * HOUR, 'boot')).toBe(false);
       expect(shouldSweep(name, 1000 * HOUR, 'background')).toBe(false);
+    }
+  });
+
+  // Cross-module pin: page subsets are real document content (often the exact
+  // pages someone considered sensitive), so the name the builder ACTUALLY
+  // produces must match a sweep pattern — not a hand-typed lookalike.
+  it('sweeps whatever subsetCacheName really produces', () => {
+    for (const docName of ['Report', 'Q4 / Payroll.pdf', 'ünïcode ✱ name', '']) {
+      const name = subsetCacheName(docName, 1754890000000);
+      expect(shouldSweep(name, 0, 'boot')).toBe(true);
+      expect(shouldSweep(name, 11 * HOUR, 'background')).toBe(false);
+      expect(shouldSweep(name, 13 * HOUR, 'background')).toBe(true);
+      // Never a path separator — the cache write would land in a missing dir.
+      expect(name).not.toContain('/');
     }
   });
 

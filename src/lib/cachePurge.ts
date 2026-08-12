@@ -31,8 +31,11 @@ const LIBDL_MIN_AGE_MS = 1 * HOUR_MS;
 /** Known cache writers, by filename pattern:
  *  annotate_ (zip.ts page images), annotated_ (flattenPage bakes — these
  *  carry burned-in redactions), enhanced_/blank_ (scan session bakes),
- *  image-to-pdf temp, annotation exports, and downloadToCache's
- *  `<epochMs>_<name>` files (12+ digits — no user file starts that way). */
+ *  image-to-pdf temp, `pages-` subsets (Phase 6 share/print page ranges —
+ *  real document content, so they MUST be swept; shape owned by
+ *  subsetCacheName in library/pageSubset.ts), annotation exports, and
+ *  downloadToCache's `<epochMs>_<name>` files (12+ digits — no user file
+ *  starts that way). */
 const KNOWN_PATTERNS: RegExp[] = [
   /^annotate_/,
   /^annotated_/,
@@ -40,6 +43,7 @@ const KNOWN_PATTERNS: RegExp[] = [
   /^blank_/,
   /^image-to-pdf-\d+\.pdf$/,
   /^extract-chunk-\d+\.pdf$/,
+  /^pages-\d{12,}-/,
   /\.annotations\.(xfdf|json)$/,
   /^\d{12,}_/,
 ];

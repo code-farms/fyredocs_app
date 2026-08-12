@@ -6,6 +6,7 @@ import {
   Archive,
   BookOpen,
   CloudUpload,
+  FileOutput,
   Image as ImageIcon,
   LayoutGrid,
   Link2,
@@ -34,6 +35,13 @@ import {
 } from '@/hooks/useLibrary';
 import { confirm } from '@/components/ui/ConfirmSheet';
 import { getDocPermissions } from '@/lib/library/docPermissions';
+import { buildPageSubsetFile, pageExportBlockReason } from '@/lib/library/pageSubset';
+import {
+  collectAnnotationsForExport,
+  exportAnnotationsFile,
+  hasAnnotations,
+  type AnnotationExportFormat,
+} from '@/lib/annotate/exportFile';
 import { toAbsoluteUri } from '@/lib/library/files';
 import { folderPath } from '@/lib/library/queryBuilder';
 import { shareLocalFile } from '@/lib/download';
@@ -56,6 +64,7 @@ import { PdfPreview } from '@/components/library/PdfPreview';
 import { DocumentTools } from '@/components/library/DocumentTools';
 import { FolderPickerSheet } from '@/components/library/FolderPickerSheet';
 import { MetaRow } from '@/components/library/MetaRow';
+import { PageRangeSheet } from '@/components/library/PageRangeSheet';
 import { ShareLinkSheet } from '@/components/library/ShareLinkSheet';
 import { TagsEditorSheet } from '@/components/library/TagsEditorSheet';
 
@@ -125,6 +134,9 @@ export const DocumentDetail = ({
   const [sharing, setSharing] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [shareLinkOpen, setShareLinkOpen] = useState(false);
+  const [rangeOpen, setRangeOpen] = useState(false);
+  const [rangeMode, setRangeMode] = useState<'share' | 'print'>('share');
+  const [annotExportOpen, setAnnotExportOpen] = useState(false);
   const [view, setView] = useState<'preview' | 'text'>(initialTab);
 
   // Opening counts as "recent" — once per mounted document.
@@ -196,11 +208,69 @@ export const DocumentDetail = ({
     }
   };
 
+  // Phase 6: a page range is extracted on-device with pdf-lib (no job round
+  // trip) into a cache temp, then handed straight to the share sheet or the
+  // print dialog — it is never saved to the library.
+  const onRangeConfirmed = async (indices: number[]) => {
+    const mode = rangeMode;
+    let uri: string;
+    // Building and handing off are separate try blocks on purpose: build
+    // failures carry user-facing messages worth a toast, while printAsync
+    // rejects on dialog-cancel indistinguishably from a real failure (the
+    // reason onPrint stays quiet).
+    setSharing(true);
+    try {
+      uri = (await buildPageSubsetFile(document, indices)).uri;
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't prepare those pages");
+      return;
+    } finally {
+      setSharing(false);
+    }
+    try {
+      if (mode === 'print') await printFile(uri);
+      else await shareLocalFile(uri);
+    } catch {
+      // Cancelled, or the OS refused the hand-off — nothing honest to say.
+    }
+  };
+
+  const openRangeSheet = async (mode: 'share' | 'print') => {
+    const blocked = await pageExportBlockReason(document, mode);
+    if (blocked) {
+      toast.info(blocked);
+      return;
+    }
+    setRangeMode(mode);
+    setRangeOpen(true);
+  };
+
+  const onExportAnnotations = async (format: AnnotationExportFormat) => {
+    try {
+      const pages = await collectAnnotationsForExport(document);
+      if (!hasAnnotations(pages)) {
+        toast.info('Nothing to export yet — annotate a page first.');
+        return;
+      }
+      await exportAnnotationsFile(document, pages, format);
+    } catch {
+      toast.error("Couldn't export the annotations — try again.");
+    }
+  };
+
+  const isPdf = document.fileType === 'pdf';
+  // pdf-lib is pure JS, so onDevicePdfWriter is the whole gate (its capability
+  // half is vacuous — see DESIGN.md); printAvailable gates only printing.
+  const canBuildRanges = isPdf && isFlagEnabled('onDevicePdfWriter');
+
   // Share sheet: expo-sharing handles single files; PDFs also export as
   // images via the pdf-to-image tool; print/email are feature-detected (new
   // native modules — appear after the next dev-client rebuild).
   const shareActions = [
     { label: 'Share file', icon: Share2, onPress: () => void onShare() },
+    ...(canBuildRanges
+      ? [{ label: 'Share pages…', icon: FileOutput, onPress: () => void openRangeSheet('share') }]
+      : []),
     ...(document.fileType === 'pdf'
       ? [
           {
@@ -223,6 +293,12 @@ export const DocumentDetail = ({
       : []),
     ...(mailAvailable ? [{ label: 'Email', icon: Mail, onPress: () => void onEmail() }] : []),
     ...(printAvailable ? [{ label: 'Print', icon: Printer, onPress: () => void onPrint() }] : []),
+    ...(canBuildRanges && printAvailable
+      ? [{ label: 'Print pages…', icon: Printer, onPress: () => void openRangeSheet('print') }]
+      : []),
+    ...(isPdf || (draftPages.data ?? 0) > 0
+      ? [{ label: 'Export annotations…', icon: PenLine, onPress: () => setAnnotExportOpen(true) }]
+      : []),
     ...(isAuthenticated && isFlagEnabled('cloudBackup')
       ? [
           {
@@ -507,6 +583,35 @@ export const DocumentDetail = ({
       {shareLinkOpen ? (
         <ShareLinkSheet visible onClose={() => setShareLinkOpen(false)} doc={document} />
       ) : null}
+      {rangeOpen ? (
+        <PageRangeSheet
+          visible
+          onClose={() => setRangeOpen(false)}
+          doc={document}
+          title={rangeMode === 'print' ? 'Print pages' : 'Share pages'}
+          confirmLabel={rangeMode === 'print' ? 'Print' : 'Share'}
+          onConfirm={({ indices }) => void onRangeConfirmed(indices)}
+        />
+      ) : null}
+      <ActionSheet
+        visible={annotExportOpen}
+        onClose={() => setAnnotExportOpen(false)}
+        title="Export annotations"
+        subtitle="Unsaved markup, or the annotations already written into this PDF."
+        actions={[
+          // XFDF is the Acrobat interchange format and needs PDF page geometry;
+          // JSON is our own model and round-trips back into the editor.
+          ...(isPdf
+            ? [
+                {
+                  label: 'XFDF (Acrobat)',
+                  onPress: () => void onExportAnnotations('xfdf'),
+                },
+              ]
+            : []),
+          { label: 'JSON', onPress: () => void onExportAnnotations('json') },
+        ]}
+      />
     </ScrollView>
   );
 };

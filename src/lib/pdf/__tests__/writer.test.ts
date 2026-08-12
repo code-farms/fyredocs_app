@@ -17,6 +17,7 @@ import {
   rotatePageBy90,
   type PageSpec,
 } from '../pagePlan';
+import { subsetPlan } from '../pageRange';
 import {
   applyPagePlan,
   buildPdfFromImages,
@@ -276,5 +277,36 @@ describe('extractPageRange (Phase 17 chunked extraction)', () => {
     const src = await buildFixture();
     expect(await sizesOf(await extractPageRange(src, 2, 99))).toEqual([[500, 600]]);
     expect(await sizesOf(await extractPageRange(src, -5, 1))).toEqual([[100, 200]]);
+  });
+});
+
+describe('subsetPlan + applyPagePlan (Phase 6 share/print a page range)', () => {
+  const subset = async (indices: number[]) => {
+    const src = await buildFixture();
+    const info = await readPdfPageInfo(src);
+    return applyPagePlan(src, subsetPlan(info.pageCount, indices), info.sizes);
+  };
+
+  it('extracts a NON-CONTIGUOUS selection — what extractPageRange cannot do', async () => {
+    expect(await sizesOf(await subset([0, 2]))).toEqual([
+      [100, 200],
+      [500, 600],
+    ]);
+  });
+
+  it('handles a single page and the whole document', async () => {
+    expect(await sizesOf(await subset([1]))).toEqual([[300, 400]]);
+    expect(await sizesOf(await subset([0, 1, 2]))).toHaveLength(3);
+  });
+
+  it("preserves each page's stored /Rotate (rotate: 0 means no setRotation call)", async () => {
+    const out = await reload(await subset([2, 1]));
+    // Fixture page 1 carries /Rotate 90; page 2 carries none.
+    expect(out.getPages().map((p) => p.getRotation().angle)).toEqual([0, 90]);
+  });
+
+  it('refuses to build an empty or out-of-bounds document', async () => {
+    await expect(subset([])).rejects.toThrow();
+    await expect(subset([3])).rejects.toThrow();
   });
 });
