@@ -25,7 +25,7 @@ export default function ToolsScreen() {
   return (
     <SafeAreaView edges={['top']} className="flex-1 bg-background">
       <ScrollView contentContainerClassName="px-4 pb-10 pt-3">
-        <Text className="mb-3 text-2xl font-extrabold text-foreground">All tools</Text>
+        <Text maxFontSizeMultiplier={1.8} className="mb-3 text-2xl font-extrabold text-foreground">All tools</Text>
 
         <View className="mb-3 flex-row items-center gap-2">
           <View className="flex-1 flex-row items-center rounded-xl border border-border bg-card px-3">
@@ -47,7 +47,7 @@ export default function ToolsScreen() {
 
         {results ? (
           <View>
-            <Text className="mb-2 text-sm font-medium text-muted-foreground">
+            <Text maxFontSizeMultiplier={1.8} className="mb-2 text-sm font-medium text-muted-foreground">
               {results.length} result{results.length === 1 ? '' : 's'}
             </Text>
             {results.map((tool) => (
@@ -56,7 +56,7 @@ export default function ToolsScreen() {
           </View>
         ) : (
           <>
-            <Text className="mb-2 text-lg font-bold text-foreground">Popular</Text>
+            <Text maxFontSizeMultiplier={1.8} className="mb-2 text-lg font-bold text-foreground">Popular</Text>
             {getPopularTools().map((tool) => (
               <ToolCard key={tool.id} tool={tool} />
             ))}
@@ -71,7 +71,7 @@ export default function ToolsScreen() {
                       className="h-2.5 w-2.5 rounded-full"
                       style={{ backgroundColor: colors.category[group.categoryKey] }}
                     />
-                    <Text className="text-lg font-bold text-foreground">{group.title}</Text>
+                    <Text maxFontSizeMultiplier={1.8} className="text-lg font-bold text-foreground">{group.title}</Text>
                   </View>
                   {tools.map((tool) => (
                     <ToolCard key={tool.id} tool={tool} />

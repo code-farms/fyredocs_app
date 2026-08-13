@@ -18,6 +18,8 @@ export const SettingsRow = ({
   right,
   onPress,
   last = false,
+  accessibilityRole,
+  accessibilityState,
 }: {
   icon?: ReactNode;
   label: string;
@@ -29,13 +31,21 @@ export const SettingsRow = ({
   onPress?: () => void;
   /** Suppresses the divider under the final row of a card. */
   last?: boolean;
+  /** Override the row's role (SettingsSwitchRow passes 'switch'). */
+  accessibilityRole?: 'button' | 'switch';
+  accessibilityState?: { checked?: boolean; disabled?: boolean };
 }) => {
   const colors = useColors();
   return (
     <Pressable
       onPress={onPress}
       disabled={!onPress}
-      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityRole={accessibilityRole ?? (onPress ? 'button' : undefined)}
+      // One spoken element per row: label, caption, and the trailing value —
+      // otherwise VoiceOver reads an unlabeled control next to loose text.
+      accessibilityLabel={caption ? `${label}, ${caption}` : label}
+      accessibilityValue={value ? { text: value } : undefined}
+      accessibilityState={accessibilityState}
       className={`flex-row items-center py-3.5 active:opacity-60 ${last ? '' : 'border-b border-border'}`}>
       {icon}
       <View className={`flex-1 ${icon ? 'ml-3' : ''}`}>
@@ -79,12 +89,26 @@ export const SettingsSwitchRow = ({
   disabled?: boolean;
   last?: boolean;
 }) => (
+  // The ROW is the switch: pressing anywhere toggles, and the nested Switch
+  // is hidden from the accessibility tree so screen readers hear one labeled
+  // switch instead of a dead button wrapping an anonymous control.
   <SettingsRow
     icon={icon}
     label={label}
     caption={caption}
     last={last}
-    right={<Switch value={value} onValueChange={onValueChange} disabled={disabled} />}
+    accessibilityRole="switch"
+    accessibilityState={{ checked: value, disabled: disabled ?? false }}
+    onPress={disabled ? undefined : () => onValueChange(!value)}
+    right={
+      <Switch
+        value={value}
+        onValueChange={onValueChange}
+        disabled={disabled}
+        accessible={false}
+        importantForAccessibility="no-hide-descendants"
+      />
+    }
   />
 );
 

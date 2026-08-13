@@ -21,6 +21,27 @@ export interface DocSearchResult {
 
 export const splitPages = (content: string): string[] => content.split('\f');
 
+/** Cap for a page's spoken text — a whole page as one label is unusable. */
+export const PAGE_A11Y_TEXT_CAP = 400;
+
+/**
+ * Accessibility label for a viewer page cell (Phase 21). Page bitmaps are
+ * Skia canvases — opaque to screen readers — so the stored text layer is
+ * what gets announced: "Page N of M." plus the page's text, truncated at a
+ * word boundary. OCR page splits can drift from the rendered page count
+ * (the ViewerSearchBar caveat), so the index clamps; missing text is said
+ * honestly rather than silently.
+ */
+export const pageA11yLabel = (index: number, pageCount: number, pages: string[]): string => {
+  const head = `Page ${index + 1} of ${pageCount}.`;
+  const text = pages.length > 0 ? (pages[Math.min(index, pages.length - 1)] ?? '').trim() : '';
+  if (!text) return `${head} No text extracted.`;
+  if (text.length <= PAGE_A11Y_TEXT_CAP) return `${head} ${text}`;
+  const cut = text.slice(0, PAGE_A11Y_TEXT_CAP);
+  const atWord = cut.lastIndexOf(' ') > PAGE_A11Y_TEXT_CAP / 2 ? cut.slice(0, cut.lastIndexOf(' ')) : cut;
+  return `${head} ${atWord}…`;
+};
+
 export const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export interface DocMatch {

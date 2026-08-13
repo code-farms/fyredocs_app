@@ -3,6 +3,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   runOnJS,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
@@ -46,6 +47,9 @@ export const ZoomablePage = ({
   onZoomedChange?: (zoomed: boolean) => void;
   onZoomSettle?: (scale: number) => void;
 }) => {
+  // Reduced motion: zoom stays (it IS an accessibility feature) but state
+  // changes snap instead of animating (DESIGN.md motion rule).
+  const reduceMotion = useReducedMotion();
   const scale = useSharedValue(1);
   const savedScale = useSharedValue(1);
   const tx = useSharedValue(0);
@@ -70,9 +74,9 @@ export const ZoomablePage = ({
     if (resetSignal === 0 || !zoomedState) return;
     // Deferred a tick per the set-state-in-effect rule (established pattern).
     const t = setTimeout(() => {
-      scale.value = withSpring(1);
-      tx.value = withSpring(0);
-      ty.value = withSpring(0);
+      scale.value = reduceMotion ? 1 : withSpring(1);
+      tx.value = reduceMotion ? 0 : withSpring(0);
+      ty.value = reduceMotion ? 0 : withSpring(0);
       setZoomedState(false);
       onZoomedChange?.(false);
     }, 0);
@@ -100,11 +104,11 @@ export const ZoomablePage = ({
     .onEnd(() => {
       if (scale.value <= MIN_ZOOM + 0.05) {
         // eslint-disable-next-line react-hooks/immutability
-        scale.value = withTiming(1);
+        scale.value = reduceMotion ? 1 : withTiming(1);
         // eslint-disable-next-line react-hooks/immutability
-        tx.value = withTiming(0);
+        tx.value = reduceMotion ? 0 : withTiming(0);
         // eslint-disable-next-line react-hooks/immutability
-        ty.value = withTiming(0);
+        ty.value = reduceMotion ? 0 : withTiming(0);
         runOnJS(notifyZoomed)(false);
       } else {
         runOnJS(notifyZoomed)(true);
@@ -135,23 +139,29 @@ export const ZoomablePage = ({
     .onEnd((e) => {
       if (scale.value > 1.05) {
         // eslint-disable-next-line react-hooks/immutability
-        scale.value = withTiming(1);
+        scale.value = reduceMotion ? 1 : withTiming(1);
         // eslint-disable-next-line react-hooks/immutability
-        tx.value = withTiming(0);
+        tx.value = reduceMotion ? 0 : withTiming(0);
         // eslint-disable-next-line react-hooks/immutability
-        ty.value = withTiming(0);
+        ty.value = reduceMotion ? 0 : withTiming(0);
         runOnJS(notifyZoomed)(false);
       } else {
-         
-        scale.value = withTiming(DOUBLE_TAP_ZOOM);
-         
-        tx.value = withTiming(
-          clampPan(anchoredTranslation(e.x, width, DOUBLE_TAP_ZOOM), width, DOUBLE_TAP_ZOOM)
+        const targetTx = clampPan(
+          anchoredTranslation(e.x, width, DOUBLE_TAP_ZOOM),
+          width,
+          DOUBLE_TAP_ZOOM
         );
-         
-        ty.value = withTiming(
-          clampPan(anchoredTranslation(e.y, height, DOUBLE_TAP_ZOOM), height, DOUBLE_TAP_ZOOM)
+        const targetTy = clampPan(
+          anchoredTranslation(e.y, height, DOUBLE_TAP_ZOOM),
+          height,
+          DOUBLE_TAP_ZOOM
         );
+
+        scale.value = reduceMotion ? DOUBLE_TAP_ZOOM : withTiming(DOUBLE_TAP_ZOOM);
+
+        tx.value = reduceMotion ? targetTx : withTiming(targetTx);
+
+        ty.value = reduceMotion ? targetTy : withTiming(targetTy);
         runOnJS(notifyZoomed)(true);
         runOnJS(notifySettle)(DOUBLE_TAP_ZOOM);
       }

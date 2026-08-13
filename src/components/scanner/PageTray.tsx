@@ -20,7 +20,19 @@ export const PageTray = ({
       contentContainerClassName="gap-2 px-3"
       className="max-h-20">
       {pages.map((page, i) => (
-        <Pressable key={page.id} onPress={() => onPressPage?.(page)} className="active:opacity-70">
+        <Pressable
+          key={page.id}
+          onPress={() => onPressPage?.(page)}
+          accessibilityRole="button"
+          // Upload state rides in the label — the overlay icons are pixels.
+          accessibilityLabel={`Captured page ${i + 1}${
+            page.uploadStatus === 'failed'
+              ? ', upload failed'
+              : page.uploadStatus === 'uploading' || page.uploadStatus === 'pending'
+                ? ', uploading'
+                : ''
+          }`}
+          className="active:opacity-70">
           <View className="h-16 w-12 overflow-hidden rounded-md border border-white/40 bg-black/40">
             <Image source={{ uri: page.uri }} className="h-full w-full" resizeMode="cover" />
             {page.uploadStatus === 'uploading' || page.uploadStatus === 'pending' ? (

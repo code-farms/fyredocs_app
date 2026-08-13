@@ -39,8 +39,8 @@ export default function SignInScreen() {
             <View className="h-14 w-14 items-center justify-center rounded-2xl bg-primary">
               <Flame size={28} color={colors.primaryForeground} />
             </View>
-            <Text className="mt-4 text-2xl font-bold text-foreground">Welcome back</Text>
-            <Text className="mt-1 text-muted-foreground">Sign in to your FyreDocs account</Text>
+            <Text maxFontSizeMultiplier={1.8} className="mt-4 text-2xl font-bold text-foreground">Welcome back</Text>
+            <Text maxFontSizeMultiplier={1.8} className="mt-1 text-muted-foreground">Sign in to your FyreDocs account</Text>
           </View>
 
           <View className="gap-4">
@@ -54,12 +54,12 @@ export default function SignInScreen() {
               placeholder="you@example.com"
             />
             <Input label="Password" value={password} onChangeText={setPassword} secureTextEntry placeholder="••••••••" />
-            {error ? <Text className="text-sm text-destructive">{error}</Text> : null}
+            {error ? <Text maxFontSizeMultiplier={1.8} className="text-sm text-destructive">{error}</Text> : null}
             <Button title="Sign in" onPress={onSubmit} loading={loading} />
           </View>
 
           <View className="mt-6 flex-row justify-center gap-1">
-            <Text className="text-muted-foreground">No account?</Text>
+            <Text maxFontSizeMultiplier={1.8} className="text-muted-foreground">No account?</Text>
             <Link href="/(auth)/sign-up" className="font-semibold text-primary">
               Create one
             </Link>

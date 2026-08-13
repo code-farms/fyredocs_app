@@ -13,7 +13,14 @@ import {
   MIN_ZOOM,
   pageAxisFromCanvas,
 } from '../viewerMath';
-import { IDENTITY_MATRIX, NIGHT_MATRIX, SEPIA_MATRIX, themeMatrix } from '../viewerThemes';
+import {
+  IDENTITY_MATRIX,
+  NIGHT_MATRIX,
+  SEPIA_MATRIX,
+  resolveViewerTheme,
+  themeMatrix,
+} from '../viewerThemes';
+import { HUD } from '../../theme/colors';
 
 describe('clampScale', () => {
   it('clamps to [MIN, MAX]', () => {
@@ -123,5 +130,54 @@ describe('theme matrices', () => {
     const b = SEPIA_MATRIX[10] + SEPIA_MATRIX[11] + SEPIA_MATRIX[12];
     expect(r).toBeGreaterThan(g);
     expect(g).toBeGreaterThan(b);
+  });
+});
+
+describe("resolveViewerTheme ('auto', Phase 21)", () => {
+  it("'auto' follows the app scheme: night when dark, normal when light", () => {
+    expect(resolveViewerTheme('auto', 'dark')).toBe('night');
+    expect(resolveViewerTheme('auto', 'light')).toBe('normal');
+    // Scheme unknown (early mount) → normal, never a surprise inversion.
+    expect(resolveViewerTheme('auto', null)).toBe('normal');
+    expect(resolveViewerTheme('auto', undefined)).toBe('normal');
+  });
+
+  it('explicit choices pass through untouched in both schemes', () => {
+    for (const scheme of ['light', 'dark'] as const) {
+      expect(resolveViewerTheme('normal', scheme)).toBe('normal');
+      expect(resolveViewerTheme('night', scheme)).toBe('night');
+      expect(resolveViewerTheme('sepia', scheme)).toBe('sepia');
+    }
+  });
+});
+
+describe('night-theme contrast (Phase 21 — why the page-edge hairline exists)', () => {
+  /** WCAG relative luminance from sRGB 0..1 channels. */
+  const luminance = (r: number, g: number, b: number) => {
+    const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  };
+  const contrast = (l1: number, l2: number) =>
+    (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  const applyNight = (c: number) => NIGHT_MATRIX[0] * c + NIGHT_MATRIX[4];
+
+  it('inverted text on inverted paper stays past the 7:1 AAA ratio', () => {
+    const paper = applyNight(1); // white → 0.06
+    const text = applyNight(0); // black → 1.0
+    const ratio = contrast(luminance(text, text, text), luminance(paper, paper, paper));
+    expect(ratio).toBeGreaterThanOrEqual(7);
+  });
+
+  it('inverted paper is nearly indistinguishable from the night backdrop — the hairline is load-bearing', () => {
+    const paper = applyNight(1); // 0.06
+    const backdrop = 0x14 / 255; // HUD.viewerNight #141414 ≈ 0.078
+    expect(HUD.viewerNight).toBe('#141414'); // pin the constant the math uses
+    const ratio = contrast(
+      luminance(paper, paper, paper),
+      luminance(backdrop, backdrop, backdrop),
+    );
+    // Below ~1.2:1 two grays read as one surface; hence HUD.viewerPageEdge.
+    expect(ratio).toBeLessThan(1.2);
+    expect(HUD.viewerPageEdge).toBe('rgba(255,255,255,0.14)');
   });
 });

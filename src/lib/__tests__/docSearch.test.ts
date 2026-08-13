@@ -3,7 +3,14 @@
  * case/whole-word toggles, and regex-special query safety.
  */
 
-import { escapeRegExp, findMatches, searchDocument, splitPages } from '../docSearch';
+import {
+  escapeRegExp,
+  findMatches,
+  PAGE_A11Y_TEXT_CAP,
+  pageA11yLabel,
+  searchDocument,
+  splitPages,
+} from '../docSearch';
 
 const DOC = 'The cat sat.\fA CAT and a catalog.\fno felines here\fcat';
 
@@ -111,5 +118,32 @@ describe('findMatches (Phase 12 highlight offsets)', () => {
 describe('escapeRegExp', () => {
   it('escapes every regex metacharacter', () => {
     expect(new RegExp(escapeRegExp('a.b*c?[]$^(){}|\\')).test('a.b*c?[]$^(){}|\\')).toBe(true);
+  });
+});
+
+describe('pageA11yLabel (Phase 21 — the spoken page)', () => {
+  const pages = splitPages(DOC);
+
+  it('says the page position and the stored page text', () => {
+    expect(pageA11yLabel(0, 4, pages)).toBe('Page 1 of 4. The cat sat.');
+    expect(pageA11yLabel(3, 4, pages)).toBe('Page 4 of 4. cat');
+  });
+
+  it('says missing text honestly', () => {
+    expect(pageA11yLabel(0, 4, [])).toBe('Page 1 of 4. No text extracted.');
+    expect(pageA11yLabel(1, 3, ['text', '   '])).toBe('Page 2 of 3. No text extracted.');
+  });
+
+  it('clamps when OCR page splits drift below the rendered page count', () => {
+    // 4 rendered pages, only 2 text pages — the last cells speak the last text page.
+    expect(pageA11yLabel(3, 4, ['one', 'two'])).toBe('Page 4 of 4. two');
+  });
+
+  it('truncates long pages at a word boundary with an ellipsis', () => {
+    const longText = Array(120).fill('word').join(' '); // 599 chars
+    const label = pageA11yLabel(0, 1, [longText]);
+    expect(label.length).toBeLessThanOrEqual(PAGE_A11Y_TEXT_CAP + 'Page 1 of 1. '.length + 1);
+    expect(label.endsWith('…')).toBe(true);
+    expect(label).not.toMatch(/wor…$/); // never cut mid-word
   });
 });

@@ -3,12 +3,13 @@ import { Pressable, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   LinearTransition,
+  ReduceMotion,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
 } from 'react-native-reanimated';
 
-import { HUD } from '@/theme/colors';
+import { useColors } from '@/theme/colors';
 
 /**
  * Generic draggable 3-column grid (Phase 14 — extracted verbatim from the
@@ -100,6 +101,8 @@ const GridCell = ({
   onDrop: (from: number, to: number) => void;
   children: ReactNode;
 }) => {
+  // Captured as a plain JS value for the style worklet below.
+  const dropTargetColor = useColors().success;
   const pan = Gesture.Pan()
     .activateAfterLongPress(LONG_PRESS_MS)
     .onStart(() => {
@@ -137,17 +140,21 @@ const GridCell = ({
       runOnJS(onDrop)(-1, -1); // no-op commit; clears the clone if onEnd never fired
     });
 
-  const cellStyle = useAnimatedStyle(() => ({
-    opacity: dragActive.value === 1 && dragIndex.value === index ? 0.35 : 1,
-    borderColor:
-      dragActive.value === 1 && hoverIndex.value === index && dragIndex.value !== index
-        ? HUD.locked
-        : 'transparent',
-  }));
+  const cellStyle = useAnimatedStyle(() => {
+    const hovered =
+      dragActive.value === 1 && hoverIndex.value === index && dragIndex.value !== index;
+    return {
+      opacity: dragActive.value === 1 && dragIndex.value === index ? 0.35 : 1,
+      // Drop target = theme token + a scale cue, never color alone.
+      borderColor: hovered ? dropTargetColor : 'transparent',
+      transform: [{ scale: hovered ? 1.03 : 1 }],
+    };
+  });
 
   return (
     <Animated.View
-      layout={LinearTransition.duration(180)}
+      // Layout animations don't auto-respect the OS reduce-motion setting.
+      layout={LinearTransition.duration(180).reduceMotion(ReduceMotion.System)}
       style={[{ width: geo.cellW, marginBottom: GAP }]}>
       <GestureDetector gesture={pan}>
         <Animated.View style={[cellStyle, { borderWidth: 2, borderRadius: 14 }]}>

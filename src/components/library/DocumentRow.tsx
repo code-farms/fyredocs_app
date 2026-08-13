@@ -60,7 +60,7 @@ export const DocumentRow = ({
       <View className="ml-3 flex-1">
         <View className="flex-row items-center gap-1.5">
           {pinned ? <Pin size={12} color={colors.primary} fill={withAlpha(colors.primary, 0.3)} /> : null}
-          <Text numberOfLines={1} className="flex-1 font-medium">
+          <Text numberOfLines={2} className="flex-1 font-medium">
             {name}
           </Text>
         </View>

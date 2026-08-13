@@ -15,11 +15,13 @@ interface ButtonProps extends Omit<PressableProps, 'children'> {
   icon?: React.ReactNode;
 }
 
+// min-h keeps the touch-target floor but lets the button GROW when the OS
+// font scale inflates the label (fixed h-* clips at large text sizes).
 const SIZE: Record<Size, string> = {
-  sm: 'h-9 px-3',
-  md: 'h-11 px-5',
-  lg: 'h-12 px-6',
-  xl: 'h-14 px-8',
+  sm: 'min-h-9 px-3 py-1',
+  md: 'min-h-11 px-5 py-1.5',
+  lg: 'min-h-12 px-6 py-2',
+  xl: 'min-h-14 px-8 py-2.5',
 };
 
 const CONTAINER: Record<Variant, string> = {
@@ -79,7 +81,11 @@ export const Button = ({
       ) : (
         <View className="flex-row items-center justify-center gap-2">
           {icon}
-          <Text className={`font-semibold ${LABEL[variant]} ${LABEL_SIZE[size]}`}>{title}</Text>
+          <Text
+            maxFontSizeMultiplier={1.8}
+            className={`font-semibold ${LABEL[variant]} ${LABEL_SIZE[size]}`}>
+            {title}
+          </Text>
         </View>
       )}
     </>
@@ -99,6 +105,7 @@ export const Button = ({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
       disabled={isDisabled}
       style={[shadow, style as object]}
       className={`overflow-hidden rounded-xl active:scale-[0.98] ${SIZE[size]} ${CONTAINER[variant]} ${

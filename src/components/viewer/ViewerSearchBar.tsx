@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import { AccessibilityInfo, Pressable, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { ChevronDown, ChevronUp, X } from 'lucide-react-native';
 
@@ -92,6 +92,11 @@ export const ViewerSearchBar = ({
     const next = (cursor + dir + matchPages.length) % matchPages.length;
     setCursor(next);
     onJump(matchPages[next]);
+    // Match navigation is otherwise silent to screen readers (the visual
+    // feedback is a border flash) — announce where the jump landed.
+    AccessibilityInfo.announceForAccessibility(
+      `Match page ${next + 1} of ${matchPages.length}, page ${matchPages[next] + 1}`
+    );
   };
 
   const toggleChip = (active: boolean, label: string, a11y: string, onPress: () => void) => (
@@ -140,7 +145,7 @@ export const ViewerSearchBar = ({
             <IconButton icon={X} label="Close search" size="sm" onPress={onClose} />
           </View>
           <View className="mt-1 flex-row items-center justify-between px-1">
-            <Text variant="caption" tone="muted">
+            <Text variant="caption" tone="muted" accessibilityLiveRegion="polite">
               {query.trim().length === 0
                 ? 'Search this document'
                 : matchPages.length === 0

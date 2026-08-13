@@ -45,6 +45,10 @@ export const HUD = {
   viewerNight: '#141414',
   /** Viewer backdrop for the sepia page theme. */
   viewerSepia: '#efe6d1',
+  /** Page-edge hairline in night theme: inverted paper (~0.06 luminance) is
+   *  nearly identical to the #141414 backdrop, so without this the page
+   *  boundary vanishes (contrast pinned in viewer.test.ts). */
+  viewerPageEdge: 'rgba(255,255,255,0.14)',
 } as const;
 
 export interface ThemeColors {

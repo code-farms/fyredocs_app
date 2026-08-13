@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Pressable, View } from 'react-native';
-import Animated, { FadeInUp, FadeOutUp } from 'react-native-reanimated';
+import Animated, { FadeInUp, FadeOutUp, ReduceMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react-native';
 
@@ -34,7 +34,10 @@ const ToastRow = ({ item }: { item: ToastItem }) => {
   }, [item]);
 
   return (
-    <Animated.View entering={FadeInUp.duration(180)} exiting={FadeOutUp.duration(150)}>
+    <Animated.View
+      // Layout animations don't auto-respect the OS reduce-motion setting.
+      entering={FadeInUp.duration(180).reduceMotion(ReduceMotion.System)}
+      exiting={FadeOutUp.duration(150).reduceMotion(ReduceMotion.System)}>
       <Pressable
         accessibilityRole="alert"
         accessibilityLiveRegion="polite"

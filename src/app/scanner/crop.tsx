@@ -75,6 +75,8 @@ export default function CropScreen() {
               <Pressable
                 onPress={() => setRotation((r) => (((r + 90) % 360) as 0 | 90 | 180 | 270))}
                 hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={`Rotate page, currently ${rotation} degrees`}
                 className="items-center active:opacity-60">
                 <RotateCw size={20} color={colors.primary} />
                 <Text className="text-xs text-muted-foreground">{rotation}°</Text>
@@ -83,6 +85,9 @@ export default function CropScreen() {
                 onPress={() => page.detected && setQuad(page.detected)}
                 disabled={!page.detected}
                 hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Use detected corners"
+                accessibilityState={{ disabled: !page.detected }}
                 className="items-center active:opacity-60">
                 <ScanSearch size={20} color={page.detected ? colors.primary : colors.mutedForeground} />
                 <Text className="text-xs text-muted-foreground">Detected</Text>
@@ -90,6 +95,8 @@ export default function CropScreen() {
               <Pressable
                 onPress={() => setQuad(fullImageQuad())}
                 hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Reset crop to full page"
                 className="items-center active:opacity-60">
                 <Undo2 size={20} color={colors.primary} />
                 <Text className="text-xs text-muted-foreground">Full</Text>

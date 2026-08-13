@@ -343,6 +343,7 @@ export default function ToolScreen() {
             {files.length < tool.maxFiles && (
               <Pressable
                 onPress={addFiles}
+                accessibilityRole="button"
                 className="mb-2 items-center justify-center rounded-2xl border-2 border-dashed border-border bg-muted/40 py-8 active:opacity-70">
                 <View
                   className="mb-2 h-12 w-12 items-center justify-center rounded-2xl"
@@ -361,7 +362,10 @@ export default function ToolScreen() {
               </Pressable>
             )}
             {isImageTool(tool) && files.length < tool.maxFiles && (
-              <Pressable onPress={addFromCamera} className="mb-2 items-center py-1 active:opacity-70">
+              <Pressable
+                onPress={addFromCamera}
+                accessibilityRole="button"
+                className="mb-2 items-center py-1 active:opacity-70">
                 <Text className="text-sm font-medium text-primary">Take a photo</Text>
               </Pressable>
             )}
@@ -461,6 +465,8 @@ export default function ToolScreen() {
                   <Pressable
                     key={t.id}
                     onPress={() => router.replace(`/tool/${t.id}`)}
+                    accessibilityRole="button"
+                    accessibilityLabel={t.navLabel ?? t.name}
                     className="mb-2 flex-row items-center rounded-xl border border-border bg-card p-3 active:opacity-70">
                     <ToolIcon name={t.icon} color={colors.category[getNavGroupMeta(t.navGroup).categoryKey]} size={18} />
                     <Text className="ml-3 flex-1 font-medium text-foreground">{t.navLabel ?? t.name}</Text>

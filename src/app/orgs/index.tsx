@@ -35,7 +35,11 @@ export default function OrgsScreen() {
           </View>
         </Pressable>
         <Building2 size={18} color={colors.primary} />
-        <Pressable className="ml-3 flex-1" onPress={() => router.push(`/orgs/${item.id}`)}>
+        <Pressable
+          className="ml-3 flex-1"
+          onPress={() => router.push(`/orgs/${item.id}`)}
+          accessibilityRole="button"
+          accessibilityLabel={`Open ${item.name}, your role: ${item.role}`}>
           <Text className="font-medium text-foreground">{item.name}</Text>
           <Text className="text-xs capitalize text-muted-foreground">{item.role}</Text>
         </Pressable>

@@ -135,11 +135,26 @@ Rules:
 
 ## Accessibility baseline
 
+See [ACCESSIBILITY.md](ACCESSIBILITY.md) for the full model and the device-pass ledger.
+
 - Icon-only controls: use `IconButton`, or set `accessibilityRole="button"` +
   `accessibilityLabel` by hand.
-- Text: 12px floor, font scaling never disabled.
-- Motion: honor `useReducedMotion()` in new animations (see Skeleton,
-  BottomSheet).
+- Single-choice pickers: use `Segmented` (radiogroup/radio + checked state by
+  construction); hand-rolled chips set `accessibilityRole="radio"` +
+  `accessibilityState={{ checked }}` themselves (cloud folder chips,
+  FilterCarousel are the precedents).
+- Text: 12px floor, font scaling never disabled. Raw RN `Text` must set
+  `maxFontSizeMultiplier` (1.8 body / 1.4 headings via Typography) — enforced
+  by the ratchet in `guardrails.test.ts`. Prefer `min-h-*` over `h-*` on
+  text-bearing containers so large type grows instead of clipping.
+- Motion: honor `useReducedMotion()` (or tag layout animations
+  `ReduceMotion.System`) in EVERY animation — enforced by `guardrails.test.ts`.
+  State changes snap instead of animating; the feature itself (zoom, drag)
+  stays available. Exempt: drag-follows-finger shared values (enhance sliders).
+- **State is never conveyed by color alone** (the color-blind policy): pair
+  every color signal with text, an icon, or a shape cue — StatusBadge's text
+  label, FilterCarousel's check badge, DraggableGrid's drop-target scale cue,
+  FlashControl's state-carrying label are the precedents.
 
 ## Guardrail greps (enforced by jest — `src/__tests__/guardrails.test.ts`)
 
@@ -157,6 +172,14 @@ skipped). The test's allowlist and this section must change together:
   (Typography.tsx documents the 12px floor).
 - **Font scaling** — the `allowFontScaling` prop is banned outright; the
   baseline is `maxFontSizeMultiplier` caps in Typography.
+- **Raw-Text ratchet (Phase 21)** — a file importing `Text` from
+  `react-native` must set `maxFontSizeMultiplier`, or hold a slot in the
+  test's exact-equality `KNOWN_OFFENDERS` list. Migrations delete their
+  entry; new uncapped files can't appear.
+- **Reduced motion (Phase 21)** — any file using reanimated animations
+  (`withTiming`/`withSpring`/`withRepeat`/`FadeIn*`/`LinearTransition`) must
+  reference `useReducedMotion` or `ReduceMotion`. Allowlisted with rationale:
+  the enhance editors' drag-follows-finger shared values.
 - Icon-only-labeled has no grep: `IconButton`'s required `label` prop
   enforces it structurally, and the component render tests assert it.
 

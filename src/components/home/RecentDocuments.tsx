@@ -27,7 +27,7 @@ export const RecentDocuments = () => {
     <View>
       <View className="mb-2 flex-row items-center justify-between">
         <Heading level="h2">Recent documents</Heading>
-        <Pressable onPress={() => router.push('/(tabs)/files')} hitSlop={8}>
+        <Pressable onPress={() => router.push('/(tabs)/files')} hitSlop={8} accessibilityRole="button">
           <Text className="font-medium text-primary">See all</Text>
         </Pressable>
       </View>
@@ -48,6 +48,12 @@ export const RecentDocuments = () => {
             <Pressable
               key={doc.id}
               onPress={() => openDocument(router, doc)}
+              accessibilityRole="button"
+              accessibilityLabel={
+                doc.lastReadPage !== null && doc.lastReadPage > 0
+                  ? `${doc.name}, continue reading at page ${doc.lastReadPage + 1}`
+                  : doc.name
+              }
               className="w-32 rounded-2xl border border-border bg-card p-3 active:opacity-70">
               <View className="h-14 w-14 items-center justify-center rounded-xl bg-muted">
                 <FileText size={24} color={colors.primary} />

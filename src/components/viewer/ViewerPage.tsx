@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import { AlertTriangle } from 'lucide-react-native';
 
 import { containBox, rectToContainer, type NormalizedRect } from '@/lib/pdf/oracle/oracleMath';
-import { themeMatrix, type ViewerTheme } from '@/lib/viewerThemes';
+import { themeMatrix, type ResolvedViewerTheme } from '@/lib/viewerThemes';
 import { useColors, withAlpha } from '@/theme/colors';
 import { Button } from '@/components/ui/Button';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -44,7 +44,7 @@ export const ViewerPage = ({
   placeholderUri?: string | null;
   width: number;
   height: number;
-  theme: ViewerTheme;
+  theme: ResolvedViewerTheme;
   /** Render failed for THIS page (Phase 19) — the rest of the doc is fine. */
   failed?: boolean;
   onRetry?: () => void;

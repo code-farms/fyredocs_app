@@ -65,7 +65,8 @@ export const BookmarksSheet = ({ visible, onClose, doc, onJump }: BookmarksSheet
         <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 420 }}>
           <View className="mb-1.5 flex-row items-center gap-1.5">
             <BookmarkIcon size={14} color={colors.mutedForeground} />
-            <Text variant="caption" tone="muted" className="font-medium">
+            {/* header role → VoiceOver/TalkBack heading rotor (Phase 21) */}
+            <Text variant="caption" tone="muted" className="font-medium" accessibilityRole="header">
               Bookmarks
             </Text>
           </View>
@@ -81,7 +82,7 @@ export const BookmarksSheet = ({ visible, onClose, doc, onJump }: BookmarksSheet
                   accessibilityRole="button"
                   accessibilityLabel={`Go to ${b.name}, page ${b.page + 1}`}
                   className="flex-1 flex-row items-center justify-between rounded-lg px-2 py-2.5 active:opacity-70">
-                  <Text variant="body-sm" numberOfLines={1} className="flex-1 pr-2">
+                  <Text variant="body-sm" numberOfLines={2} className="flex-1 pr-2">
                     {b.name}
                   </Text>
                   <Text variant="caption" tone="muted">
@@ -109,7 +110,7 @@ export const BookmarksSheet = ({ visible, onClose, doc, onJump }: BookmarksSheet
             <>
               <View className="mb-1.5 mt-4 flex-row items-center gap-1.5">
                 <ListTree size={14} color={colors.mutedForeground} />
-                <Text variant="caption" tone="muted" className="font-medium">
+                <Text variant="caption" tone="muted" className="font-medium" accessibilityRole="header">
                   Contents
                 </Text>
               </View>
@@ -126,7 +127,7 @@ export const BookmarksSheet = ({ visible, onClose, doc, onJump }: BookmarksSheet
                     accessibilityLabel={`Go to ${o.title}, page ${o.page + 1}`}
                     className="flex-row items-center justify-between rounded-lg px-2 py-2.5 active:opacity-70"
                     style={o.depth > 0 ? { paddingLeft: 8 + o.depth * 16 } : undefined}>
-                    <Text variant="body-sm" numberOfLines={1} className="flex-1 pr-2">
+                    <Text variant="body-sm" numberOfLines={2} className="flex-1 pr-2">
                       {o.title}
                     </Text>
                     <Text variant="caption" style={{ color: withAlpha(colors.mutedForeground, 0.9) }}>

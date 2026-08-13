@@ -26,14 +26,14 @@ export default function ForgotPasswordScreen() {
 
   return (
     <Screen className="justify-center px-6">
-      <Text className="mb-1 text-2xl font-bold text-foreground">Reset password</Text>
-      <Text className="mb-8 text-muted-foreground">
+      <Text maxFontSizeMultiplier={1.8} className="mb-1 text-2xl font-bold text-foreground">Reset password</Text>
+      <Text maxFontSizeMultiplier={1.8} className="mb-8 text-muted-foreground">
         Enter your email and we&apos;ll send you a reset link.
       </Text>
 
       {sent ? (
         <View className="rounded-xl bg-muted p-4">
-          <Text className="text-foreground">
+          <Text maxFontSizeMultiplier={1.8} className="text-foreground">
             If an account exists for {email}, a reset link is on its way.
           </Text>
         </View>

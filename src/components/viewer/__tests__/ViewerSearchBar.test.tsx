@@ -6,6 +6,7 @@
  * search box.
  */
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { AccessibilityInfo } from 'react-native';
 import { ViewerSearchBar } from '../ViewerSearchBar';
 
 const mockPush = jest.fn();
@@ -49,6 +50,15 @@ describe('ViewerSearchBar', () => {
     fireEvent.changeText(screen.getByLabelText('Search in document'), 'zebra');
     drainDebounce();
     expect(screen.getByText('No matches')).toBeOnTheScreen();
+  });
+
+  it('announces match navigation to screen readers (Phase 21)', () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    renderBar();
+    fireEvent.changeText(screen.getByLabelText('Search in document'), 'fox');
+    drainDebounce();
+    fireEvent.press(screen.getByRole('button', { name: 'Next match' }));
+    expect(announce).toHaveBeenCalledWith('Match page 1 of 2, page 1');
   });
 
   it('next/previous jump between match pages and are labeled', () => {

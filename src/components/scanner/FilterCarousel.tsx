@@ -2,6 +2,9 @@ import { memo } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { Canvas, Fill, ImageShader, Shader } from '@shopify/react-native-skia';
 import type { SkImage } from '@shopify/react-native-skia';
+import { Check } from 'lucide-react-native';
+
+import { useColors } from '@/theme/colors';
 
 import { getGradeEffect, sharpenStepFor } from '@/lib/scanner/enhanceEngine';
 import {
@@ -70,10 +73,18 @@ const FilterTile = memo(
 );
 FilterTile.displayName = 'FilterTile';
 
-export const FilterCarousel = ({ thumb, thumbBackground, autoParams, selected, onSelect }: Props) => (
+export const FilterCarousel = ({ thumb, thumbBackground, autoParams, selected, onSelect }: Props) => {
+  const colors = useColors();
+  return (
   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2 px-4">
     {FILTER_ORDER.map((filter) => (
-      <Pressable key={filter} onPress={() => onSelect(filter)} className="items-center">
+      <Pressable
+        key={filter}
+        onPress={() => onSelect(filter)}
+        accessibilityRole="radio"
+        accessibilityLabel={FILTER_LABELS[filter]}
+        accessibilityState={{ checked: selected === filter, selected: selected === filter }}
+        className="items-center">
         <View
           className={`overflow-hidden rounded-xl border-2 ${
             selected === filter ? 'border-primary' : 'border-transparent'
@@ -84,6 +95,14 @@ export const FilterCarousel = ({ thumb, thumbBackground, autoParams, selected, o
             thumbBackground={thumbBackground}
             autoParams={autoParams}
           />
+          {/* Selection is never color-alone: the ring gets a check badge. */}
+          {selected === filter ? (
+            <View
+              className="absolute right-1 top-1 h-4 w-4 items-center justify-center rounded-full bg-primary"
+              pointerEvents="none">
+              <Check size={11} color={colors.primaryForeground} strokeWidth={3} />
+            </View>
+          ) : null}
         </View>
         <Text
           className={`mt-1 text-xs ${
@@ -95,4 +114,5 @@ export const FilterCarousel = ({ thumb, thumbBackground, autoParams, selected, o
       </Pressable>
     ))}
   </ScrollView>
-);
+  );
+};

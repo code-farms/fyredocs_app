@@ -30,6 +30,10 @@ export const FlashControl = ({
     <Pressable
       onPress={() => onChange(nextFlash(value))}
       hitSlop={8}
+      accessibilityRole="button"
+      // State lives in the label (never color/icon alone): the tap cycles,
+      // so say where the cycle currently is.
+      accessibilityLabel={`Flash: ${value}`}
       className="items-center rounded-full bg-black/40 px-3 py-2 active:opacity-70">
       <Icon size={20} color={value === 'off' ? HUD.whiteMuted : HUD.white} />
       <Text className="mt-0.5 text-xs font-medium capitalize text-white/90">{value}</Text>

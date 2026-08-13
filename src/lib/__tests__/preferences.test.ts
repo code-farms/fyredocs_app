@@ -43,6 +43,15 @@ describe('mergePreferences', () => {
     expect(mergePreferences({ ttsRate: '1.25' }).ttsRate).toBe('1.25');
     expect(mergePreferences({}).ttsVoice).toBe('');
   });
+
+  it("viewerTheme defaults to 'auto' (Phase 21) and keeps stored explicit choices", () => {
+    expect(mergePreferences({}).viewerTheme).toBe('auto');
+    // Existing users who picked a theme before 'auto' existed keep it.
+    expect(mergePreferences({ viewerTheme: 'night' }).viewerTheme).toBe('night');
+    expect(mergePreferences({ viewerTheme: 'auto' }).viewerTheme).toBe('auto');
+    // Garbage (e.g. a future build's value) resets to the default.
+    expect(mergePreferences({ viewerTheme: 'daltonize' }).viewerTheme).toBe('auto');
+  });
 });
 
 describe('ttsRateValue', () => {

@@ -5,6 +5,7 @@ import Animated, {
   runOnJS,
   useAnimatedReaction,
   useAnimatedStyle,
+  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
@@ -95,6 +96,7 @@ const ZOOM_MAX_EDGE = 4096;
 
 export default function AnnotatePageScreen() {
   const colors = useColors();
+  const reduceMotion = useReducedMotion();
   const { page } = useLocalSearchParams<{ page: string }>();
   const pageIndex = Number(page ?? 0);
   const session = useAnnotateSession();
@@ -660,11 +662,11 @@ export default function AnnotatePageScreen() {
         // Snap back rather than leaving a 1.01× "zoomed" state that blocks
         // nothing but keeps the overlay re-rendering.
         // eslint-disable-next-line react-hooks/immutability
-        zScale.value = withTiming(MIN_ZOOM);
+        zScale.value = reduceMotion ? MIN_ZOOM : withTiming(MIN_ZOOM);
         // eslint-disable-next-line react-hooks/immutability
-        zTx.value = withTiming(0);
+        zTx.value = reduceMotion ? 0 : withTiming(0);
         // eslint-disable-next-line react-hooks/immutability
-        zTy.value = withTiming(0);
+        zTy.value = reduceMotion ? 0 : withTiming(0);
         runOnJS(setSettledZoom)(1);
         runOnJS(onZoomSettle)(1);
       } else {

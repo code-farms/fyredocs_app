@@ -34,7 +34,7 @@ const PromptForm = ({
   const [value, setValue] = useState(initialValue);
   return (
     <View className="w-full rounded-2xl bg-card p-5">
-      <Text className="mb-4 text-lg font-bold text-foreground">{title}</Text>
+      <Text maxFontSizeMultiplier={1.8} className="mb-4 text-lg font-bold text-foreground">{title}</Text>
       <Input value={value} onChangeText={setValue} placeholder={placeholder} autoFocus />
       <View className="mt-5 flex-row gap-3">
         <View className="flex-1">

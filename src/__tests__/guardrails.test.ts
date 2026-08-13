@@ -9,7 +9,10 @@
  * component render tests assert the labels land — a regex over JSX would
  * only produce false confidence.
  */
-import { scanSource } from '../test/sourceScan';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+import { SRC_DIR, scanSource } from '../test/sourceScan';
 
 describe('DESIGN.md guardrails', () => {
   it('no hex colour literals outside the documented allowlist', () => {
@@ -53,5 +56,73 @@ describe('DESIGN.md guardrails', () => {
     // allowFontScaling — banning the prop outright keeps it that way.
     const offenders = scanSource(/allowFontScaling/, { stripComments: true });
     expect(offenders).toEqual([]);
+  });
+
+  it('raw react-native Text is capped or on the ratchet list (Phase 21)', () => {
+    // Typography's Text/Heading cap font scaling (1.8/1.4); raw RN Text
+    // scales unbounded (~3.1× on iOS) and clips in fixed-height containers.
+    // Rule: a file importing Text from react-native must set
+    // maxFontSizeMultiplier — or hold a slot below. The list is a RATCHET:
+    // exact equality, so a migrated file must delete its entry and no new
+    // uncapped file can appear. Migrate opportunistically; don't add.
+    const KNOWN_OFFENDERS = [
+      'app/admin/index.tsx',
+      'app/exports.tsx',
+      'app/notifications.tsx',
+      'app/orgs/[id].tsx',
+      'app/orgs/index.tsx',
+      'app/scanner/crop.tsx',
+      'app/scanner/enhance.tsx',
+      'app/scanner/index.tsx',
+      'app/tool/[toolId].tsx',
+      'components/options/ToolOptionsPanel.tsx',
+      'components/scanner/AdjustSliders.tsx',
+      'components/scanner/EnhanceEditor.tsx',
+      'components/scanner/FilterCarousel.tsx',
+      'components/scanner/FlashControl.tsx',
+      'components/scanner/PageTray.tsx',
+      'components/scanner/SizeGuide.tsx',
+      'components/scanner/SteadyMeter.tsx',
+      'components/tools/ToolStepper.tsx',
+    ];
+    // Line scan finds react-native importers; the Text-import check runs on
+    // the whole file so multi-line import blocks can't slip past.
+    const offenders = [
+      ...new Set(
+        scanSource(/from 'react-native'/, { stripComments: true }).map((o) =>
+          o.slice(0, o.lastIndexOf(':')),
+        ),
+      ),
+    ].filter((rel) => {
+      const source = readFileSync(join(SRC_DIR, rel), 'utf8');
+      return (
+        /import\s*{[^}]*\bText\b[^}]*}\s*from\s*'react-native'/.test(source) &&
+        !/maxFontSizeMultiplier/.test(source)
+      );
+    });
+    expect(offenders.sort()).toEqual(KNOWN_OFFENDERS);
+  });
+
+  it('every animating file honors reduced motion (Phase 21)', () => {
+    // DESIGN.md's motion rule, mechanized: a file that runs reanimated
+    // animations (timing/spring/repeat/layout/entering) must consult
+    // useReducedMotion or tag the animation ReduceMotion.System.
+    // Allowlisted: the enhance editors' shared values follow the finger
+    // (drag position, not motion design) — exempt with that rationale.
+    const ANIMATION = /withTiming|withSpring|withRepeat|FadeIn|FadeOut|LinearTransition/;
+    const ALLOWED = [
+      'components/scanner/AdjustSliders.tsx',
+      'components/scanner/EnhanceEditor.tsx',
+      'components/scanner/EnhancePreview.tsx',
+    ];
+    const offenders = scanSource(ANIMATION, {
+      stripComments: true,
+      skipFile: (rel) => ALLOWED.includes(rel),
+    }).filter((offender) => {
+      const rel = offender.slice(0, offender.lastIndexOf(':'));
+      const source = readFileSync(join(SRC_DIR, rel), 'utf8');
+      return !/useReducedMotion|ReduceMotion/.test(source);
+    });
+    expect([...new Set(offenders.map((o) => o.slice(0, o.lastIndexOf(':'))))]).toEqual([]);
   });
 });

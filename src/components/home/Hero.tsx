@@ -29,16 +29,16 @@ export const Hero = ({ compact = false }: { compact?: boolean }) => {
           className={`flex-row items-center gap-2 self-start rounded-full px-3 py-1.5 ${compact ? '' : 'mt-6'}`}
           style={{ backgroundColor: withAlpha(colors.brand500, 0.12) }}>
           <View className="h-2 w-2 rounded-full" style={{ backgroundColor: colors.primary }} />
-          <Text className="text-sm font-medium text-primary">Free online PDF tools</Text>
+          <Text maxFontSizeMultiplier={1.8} className="text-sm font-medium text-primary">Free online PDF tools</Text>
         </View>
 
         {/* Headline */}
-        <Text
+        <Text maxFontSizeMultiplier={1.8}
           className={`mt-4 font-extrabold leading-tight text-foreground ${compact ? 'text-2xl' : 'text-4xl'}`}>
           Your documents,{' '}
-          <Text style={{ color: colors.primary }}>simplified</Text>
+          <Text maxFontSizeMultiplier={1.8} style={{ color: colors.primary }}>simplified</Text>
         </Text>
-        <Text className={`mt-2 leading-relaxed text-muted-foreground ${compact ? 'text-sm' : 'mt-3 text-base'}`}>
+        <Text maxFontSizeMultiplier={1.8} className={`mt-2 leading-relaxed text-muted-foreground ${compact ? 'text-sm' : 'mt-3 text-base'}`}>
           Edit, convert, merge, compress — handle any PDF task in seconds. Nothing to install, and you
           don&apos;t even need an account to start.
         </Text>

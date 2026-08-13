@@ -1,7 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { FlatList, Image, Pressable, useWindowDimensions, View, type ViewToken } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AccessibilityInfo,
+  FlatList,
+  Image,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ViewToken,
+} from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useColorScheme } from 'nativewind';
+import { useReducedMotion } from 'react-native-reanimated';
 import { Printer, Share2 } from 'lucide-react-native';
 
 import { usePreferences } from '@/context/PreferencesContext';
@@ -14,6 +25,7 @@ import { speechAvailable } from '@/lib/speech';
 import { readBase64File, toAbsoluteUri } from '@/lib/library/files';
 import { buildPageSubsetFile, pageExportBlockReason } from '@/lib/library/pageSubset';
 import { shareLocalFile } from '@/lib/download';
+import { pageA11yLabel, splitPages } from '@/lib/docSearch';
 import { printAvailable, printFile } from '@/lib/printing';
 import {
   closePdf,
@@ -30,7 +42,7 @@ import { hasNonEmbeddedFonts } from '@/lib/pdf/fonts';
 import { WRITER_MAX_BYTES } from '@/lib/pdf/writer';
 import { onMemoryWarning } from '@/lib/memoryPressure';
 import { enqueue } from '@/lib/toastQueue';
-import { themeBackdrop } from '@/lib/viewerThemes';
+import { resolveViewerTheme, themeBackdrop } from '@/lib/viewerThemes';
 import { HUD, useColors, withAlpha } from '@/theme/colors';
 import { ActionSheet } from '@/components/ui/ActionSheet';
 import { BottomSheet } from '@/components/ui/BottomSheet';
@@ -77,7 +89,9 @@ export default function ViewerScreen() {
   const router = useRouter();
   const { docId } = useLocalSearchParams<{ docId: string }>();
   const colors = useColors();
+  const { colorScheme } = useColorScheme();
   const window = useWindowDimensions();
+  const reduceMotion = useReducedMotion();
   const { prefs, setPref } = usePreferences();
   const doc = useLocalDocument(docId ?? '');
   const mut = useLibraryMutations();
@@ -276,6 +290,26 @@ export default function ViewerScreen() {
     []
   );
 
+  // Page announcement (Phase 21): one debounced effect covers every way the
+  // page changes — swipe, jump-to-page, search/bookmark jumps (whose only
+  // visual feedback is a border flash), read-aloud auto-advance, thumb taps.
+  // announceForAccessibility is a no-op without a screen reader; skipped
+  // while read-aloud is speaking so the two never talk over each other.
+  useEffect(() => {
+    if (status !== 'ready' || pageCount <= 1) return;
+    if (readAloud.status === 'speaking') return;
+    const t = setTimeout(
+      () => AccessibilityInfo.announceForAccessibility(`Page ${currentPage + 1} of ${pageCount}`),
+      500
+    );
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- readAloud.status only gates, never triggers
+  }, [currentPage, pageCount, status]);
+
+  // Per-page stored text for the accessibility labels (Phase 21) — the page
+  // bitmaps are Skia canvases, opaque to screen readers.
+  const pagesText = useMemo(() => splitPages(docText.data?.content ?? ''), [docText.data?.content]);
+
   const requestRender = useCallback(
     (index: number, maxEdge = PAGE_MAX_EDGE) => {
       if (!absUriRef.current || inFlightRef.current.has(index)) return;
@@ -463,13 +497,17 @@ export default function ViewerScreen() {
   const cellW = paged ? contentW : pageW;
   const cellH = paged ? window.height : pageH;
 
-  const backdropKind = themeBackdrop(prefs.viewerTheme);
+  // 'auto' resolves against the live app scheme (Phase 21) — every render
+  // consumer below uses the resolved theme, never the raw preference.
+  const viewerTheme = resolveViewerTheme(prefs.viewerTheme, colorScheme);
+  const backdropKind = themeBackdrop(viewerTheme);
   const backdropColor =
     backdropKind === 'dark' ? HUD.viewerNight : backdropKind === 'sepia' ? HUD.viewerSepia : colors.background;
 
   const jumpTo = (page: number) => {
     const clamped = Math.min(pageCount - 1, Math.max(0, page));
-    listRef.current?.scrollToIndex({ index: clamped, animated: pageCount < 50 });
+    // pageCount < 50 is the perf heuristic; reduce-motion snaps regardless.
+    listRef.current?.scrollToIndex({ index: clamped, animated: pageCount < 50 && !reduceMotion });
   };
 
   /** Jump + briefly outline the target cell (search/bookmark navigation). */
@@ -680,6 +718,11 @@ export default function ViewerScreen() {
         })}
         renderItem={({ item: index }) => (
           <View
+            // The page bitmap is a Skia canvas — opaque to screen readers —
+            // so the cell announces the stored text layer (Phase 21).
+            accessible
+            accessibilityLabel={pageA11yLabel(index, pageCount, pagesText)}
+            accessibilityHint={ttsOpen ? 'Double tap to read aloud from this page' : undefined}
             style={{
               width: cellW,
               height: cellH,
@@ -691,6 +734,14 @@ export default function ViewerScreen() {
                 : null),
             }}
             className="items-center justify-center">
+            {/* Night theme: inverted paper ≈ the backdrop, so a hairline
+                marks the page edge (contrast pinned in viewer.test.ts). */}
+            <View
+              style={
+                backdropKind === 'dark'
+                  ? { borderWidth: StyleSheet.hairlineWidth, borderColor: HUD.viewerPageEdge }
+                  : undefined
+              }>
             <ZoomablePage
               width={pageW}
               height={pageH}
@@ -709,12 +760,13 @@ export default function ViewerScreen() {
                 placeholderUri={isPdf ? (thumbs.get(index) ?? null) : null}
                 width={pageW}
                 height={pageH}
-                theme={prefs.viewerTheme}
+                theme={viewerTheme}
                 failed={failedPages.has(index)}
                 onRetry={() => requestRender(index)}
                 highlights={highlights.get(index) ?? null}
               />
             </ZoomablePage>
+            </View>
           </View>
         )}
       />
@@ -878,6 +930,7 @@ export default function ViewerScreen() {
           value={prefs.viewerTheme}
           onChange={(v) => setPref('viewerTheme', v)}
           options={[
+            { label: 'Auto', value: 'auto' },
             { label: 'Normal', value: 'normal' },
             { label: 'Night', value: 'night' },
             { label: 'Sepia', value: 'sepia' },
@@ -953,6 +1006,7 @@ const ThumbCell = ({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`Page ${index + 1}`}
+      accessibilityState={{ selected: active }}
       className="items-center">
       <View
         className="overflow-hidden rounded-md"
@@ -961,7 +1015,9 @@ const ThumbCell = ({
           height: Math.min(h, 110),
           borderWidth: active ? 2 : 1,
           borderColor: active ? colors.primary : colors.border,
-          backgroundColor: HUD.white,
+          // Pre-load placeholder only (the thumb Image covers it) — a theme
+          // token, so the rail isn't a row of white cards in dark/night.
+          backgroundColor: colors.card,
         }}>
         {uri ? <Image source={{ uri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" /> : null}
       </View>

@@ -106,11 +106,11 @@ export const SecretInput = ({
         accessibilityLabel={kind === 'pin' ? 'PIN input' : 'Passcode input'}
       />
       {remaining > 0 ? (
-        <Text className="mt-2 text-center text-sm text-muted-foreground">
+        <Text maxFontSizeMultiplier={1.8} className="mt-2 text-center text-sm text-muted-foreground">
           Try again in {remaining}s
         </Text>
       ) : error ? (
-        <Text className="mt-2 text-center text-sm" style={{ color: colors.destructive }}>
+        <Text maxFontSizeMultiplier={1.8} className="mt-2 text-center text-sm" style={{ color: colors.destructive }}>
           {error}
         </Text>
       ) : null}
@@ -120,7 +120,7 @@ export const SecretInput = ({
         accessibilityRole="button"
         className="mt-3 rounded-xl bg-primary px-6 py-3 active:opacity-80"
         style={{ opacity: remaining > 0 || !value ? 0.5 : 1 }}>
-        <Text className="text-center font-semibold text-primary-foreground">Unlock</Text>
+        <Text maxFontSizeMultiplier={1.8} className="text-center font-semibold text-primary-foreground">Unlock</Text>
       </Pressable>
     </View>
   );
@@ -178,8 +178,8 @@ export const AppLockGate = ({ children }: { children: ReactNode }) => {
         <View className="h-16 w-16 items-center justify-center rounded-2xl bg-muted">
           <Lock size={28} color={colors.primary} />
         </View>
-        <Text className="mt-6 text-xl font-semibold text-foreground">FyreDocs is locked</Text>
-        <Text className="mb-6 mt-2 text-center text-muted-foreground">
+        <Text maxFontSizeMultiplier={1.8} className="mt-6 text-xl font-semibold text-foreground">FyreDocs is locked</Text>
+        <Text maxFontSizeMultiplier={1.8} className="mb-6 mt-2 text-center text-muted-foreground">
           {secretKind
             ? biometricOn
               ? 'Use biometrics or enter your code.'
@@ -194,7 +194,7 @@ export const AppLockGate = ({ children }: { children: ReactNode }) => {
             onPress={() => void tryBiometric()}
             accessibilityRole="button"
             className={`rounded-xl px-6 py-3 active:opacity-80 ${secretKind ? 'mt-3' : 'bg-primary'}`}>
-            <Text
+            <Text maxFontSizeMultiplier={1.8}
               className={
                 secretKind ? 'font-semibold text-primary' : 'font-semibold text-primary-foreground'
               }>

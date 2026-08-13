@@ -34,8 +34,11 @@ export interface Preferences {
   backupFrequency: 'off' | 'daily' | 'weekly';
   /** Viewer layout (Phase 11): continuous vertical scroll or single pages. */
   viewerMode: 'scroll' | 'paged';
-  /** Viewer page theme (Phase 11) — rendered via a Skia color matrix. */
-  viewerTheme: 'normal' | 'night' | 'sepia';
+  /** Viewer page theme (Phase 11) — rendered via a Skia color matrix.
+   *  'auto' (Phase 21, the default) follows the app scheme: night when the
+   *  app is dark, normal when light — so a dark UI never frames a blinding
+   *  white page out of the box. Stored explicit choices are untouched. */
+  viewerTheme: 'auto' | 'normal' | 'night' | 'sepia';
   /** Default read-aloud voice identifier (Phase 13); '' = system default.
    *  Free string — voice ids are device-enumerated, not statically known. */
   ttsVoice: string;
@@ -55,7 +58,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   secureDelete: false,
   backupFrequency: 'off',
   viewerMode: 'scroll',
-  viewerTheme: 'normal',
+  viewerTheme: 'auto',
   ttsVoice: '',
   ttsRate: '1.0',
 };
@@ -64,7 +67,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
  *  unknown keys dropped, missing keys defaulted, wrong-typed values reset. */
 const BACKUP_FREQUENCIES = new Set(['off', 'daily', 'weekly']);
 const VIEWER_MODES = new Set(['scroll', 'paged']);
-const VIEWER_THEMES = new Set(['normal', 'night', 'sepia']);
+const VIEWER_THEMES = new Set(['auto', 'normal', 'night', 'sepia']);
 const TTS_RATES = new Set(['0.75', '1.0', '1.25', '1.5']);
 
 export const mergePreferences = (raw: unknown): Preferences => {

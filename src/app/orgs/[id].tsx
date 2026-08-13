@@ -36,7 +36,11 @@ export default function OrgDetailScreen() {
   };
 
   const renderItem = ({ item }: { item: ApiMember }) => (
-    <Pressable onPress={() => cycleRole(item)} className="mb-2 flex-row items-center rounded-xl border border-border bg-card p-3">
+    <Pressable
+      onPress={() => cycleRole(item)}
+      accessibilityRole="button"
+      accessibilityLabel={`Change role for ${item.userId}, currently ${item.role}`}
+      className="mb-2 flex-row items-center rounded-xl border border-border bg-card p-3">
       <View className="h-9 w-9 items-center justify-center rounded-full bg-muted">
         <Text className="font-semibold text-foreground">{item.userId.charAt(0).toUpperCase()}</Text>
       </View>

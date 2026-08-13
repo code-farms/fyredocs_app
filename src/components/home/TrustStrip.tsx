@@ -15,15 +15,15 @@ export const TrustStrip = () => {
   const colors = useColors();
   return (
     <View className="px-5 py-4">
-      <Text className="mb-3 text-lg font-bold text-foreground">Private by design</Text>
+      <Text maxFontSizeMultiplier={1.8} className="mb-3 text-lg font-bold text-foreground">Private by design</Text>
       <View className="flex-row flex-wrap justify-between">
         {ITEMS.map((item) => (
           <Card key={item.title} className="mb-3 w-[48%]">
             <View className="h-10 w-10 items-center justify-center rounded-xl bg-accent">
               <item.icon size={18} color={colors.primary} />
             </View>
-            <Text className="mt-2 font-semibold text-foreground">{item.title}</Text>
-            <Text className="mt-0.5 text-xs text-muted-foreground">{item.body}</Text>
+            <Text maxFontSizeMultiplier={1.8} className="mt-2 font-semibold text-foreground">{item.title}</Text>
+            <Text maxFontSizeMultiplier={1.8} className="mt-0.5 text-xs text-muted-foreground">{item.body}</Text>
           </Card>
         ))}
       </View>

@@ -600,6 +600,9 @@ export default function FilesScreen() {
           <View className="mb-2 flex-row flex-wrap items-center gap-2">
             <Pressable
               onPress={() => setCloudFolderId(undefined)}
+              accessibilityRole="radio"
+              accessibilityLabel="All folders"
+              accessibilityState={{ checked: !cloudFolderId, selected: !cloudFolderId }}
               className={`rounded-full border px-3 py-1.5 ${!cloudFolderId ? 'border-primary bg-primary' : 'border-border bg-card'}`}>
               <Text variant="caption" className={`font-medium ${!cloudFolderId ? 'text-primary-foreground' : 'text-foreground'}`}>
                 All
@@ -609,6 +612,9 @@ export default function FilesScreen() {
               <Pressable
                 key={f.id}
                 onPress={() => setCloudFolderId(f.id)}
+                accessibilityRole="radio"
+                accessibilityLabel={f.name}
+                accessibilityState={{ checked: cloudFolderId === f.id, selected: cloudFolderId === f.id }}
                 className={`rounded-full border px-3 py-1.5 ${cloudFolderId === f.id ? 'border-primary bg-primary' : 'border-border bg-card'}`}>
                 <Text variant="caption" className={`font-medium ${cloudFolderId === f.id ? 'text-primary-foreground' : 'text-foreground'}`}>
                   {f.name}

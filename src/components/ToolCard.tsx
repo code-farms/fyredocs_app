@@ -28,14 +28,14 @@ export const ToolCard = ({ tool, compact = false }: { tool: ToolDefinition; comp
       </View>
       <View className="ml-3 flex-1">
         <View className="flex-row items-center gap-2">
-          <Text className="text-base font-semibold text-foreground">{tool.navLabel ?? tool.name}</Text>
+          <Text maxFontSizeMultiplier={1.8} className="text-base font-semibold text-foreground">{tool.navLabel ?? tool.name}</Text>
           {tool.popular ? (
             <View className="rounded-full bg-accent px-2 py-0.5">
-              <Text className="text-xs font-semibold text-accent-foreground">Popular</Text>
+              <Text maxFontSizeMultiplier={1.8} className="text-xs font-semibold text-accent-foreground">Popular</Text>
             </View>
           ) : null}
         </View>
-        <Text numberOfLines={compact ? 1 : 2} className="mt-0.5 text-sm text-muted-foreground">
+        <Text maxFontSizeMultiplier={1.8} numberOfLines={compact ? 1 : 2} className="mt-0.5 text-sm text-muted-foreground">
           {tool.description}
         </Text>
       </View>
