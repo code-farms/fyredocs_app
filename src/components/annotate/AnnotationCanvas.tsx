@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import {
   Blur,
   Canvas,
+  Circle,
   DashPathEffect,
   Group,
   Image as SkiaImage,
@@ -20,11 +21,17 @@ import { NOTE_FILL, REDACT_FILL } from '@/lib/annotate/inkColors';
 import {
   annotationBounds,
   arrowHead,
+  handlesFor,
   pointsToSvgPath,
   textBounds,
   type Annotation,
   type Pt,
 } from '@/lib/annotate/model';
+import {
+  HANDLE_DRAW_PX,
+  HANDLE_GAP_PX,
+  HANDLE_MIN_SEP_PX,
+} from '@/lib/annotate/handleMetrics';
 import { toAbsoluteUri } from '@/lib/library/files';
 import { useColors, withAlpha } from '@/theme/colors';
 
@@ -76,6 +83,66 @@ const SignatureImage = ({
   return <SkiaImage image={img} x={x} y={y} width={w} height={h} fit="fill" />;
 };
 
+/**
+ * Selection chrome: dashed outline + resize handles (+ a rotate knob on
+ * signatures). A SIBLING of the annotation list on purpose — folding it into
+ * `AnnotationItem` would put a selection-dependent hook next to that
+ * component's `useImage`, which is where hook order actually breaks. Mounting
+ * and unmounting this whole component is free of that hazard.
+ *
+ * Handle geometry mirrors `handlesFor`/`handleAt` exactly: same padX, same
+ * minSepX, both divided by the zoom scale so a handle is the same physical
+ * size (and the same hit target) at every zoom level.
+ */
+const SelectionOverlay = ({
+  a,
+  W,
+  H,
+  zoom,
+  color,
+}: {
+  a: Annotation;
+  W: number;
+  H: number;
+  zoom: number;
+  color: string;
+}) => {
+  const pageAspect = H / W;
+  const padX = HANDLE_GAP_PX / (W * zoom);
+  const minSepX = HANDLE_MIN_SEP_PX / (W * zoom);
+  const b = annotationBounds(a, pageAspect);
+  const r = HANDLE_DRAW_PX / zoom;
+  const inset = HANDLE_GAP_PX / zoom;
+  return (
+    <Group>
+      <Rect
+        x={b.x * W - inset}
+        y={b.y * H - inset}
+        width={b.w * W + inset * 2}
+        height={b.h * H + inset * 2}
+        style="stroke"
+        strokeWidth={1.5 / zoom}
+        color={withAlpha(color, 0.9)}>
+        <DashPathEffect intervals={[6 / zoom, 4 / zoom]} />
+      </Rect>
+      {handlesFor(a, pageAspect, padX, minSepX).map((h) =>
+        h.id === 'rotate' ? (
+          <Circle key={h.id} cx={h.x * W} cy={h.y * H} r={r} color={color} />
+        ) : (
+          <Rect
+            key={h.id}
+            x={h.x * W - r}
+            y={h.y * H - r}
+            width={r * 2}
+            height={r * 2}
+            color={color}
+          />
+        )
+      )}
+    </Group>
+  );
+};
+
 const TextItem = ({
   a,
   W,
@@ -88,7 +155,7 @@ const TextItem = ({
   const fontSize = a.fontScale * W;
   const font = useMemo(() => systemFont(fontSize), [fontSize]);
   if (!font) return null;
-  const b = textBounds(a);
+  const b = textBounds(a, H / W);
   const label = a.kind === 'stamp' || a.kind === 'date' ? a.text.toUpperCase() : a.text;
   const pad = fontSize * 0.35;
   return (
@@ -131,7 +198,15 @@ const AnnotationItem = ({
   baseUri: string;
 }) => {
   const base = useImage(a.kind === 'blur' ? baseUri : null);
-  switch (a.kind) {
+  // Highlight's translucency is part of what a highlighter IS — it carries
+  // its own baked 0.4 below and ignores the custom alpha.
+  const alpha = a.kind === 'highlight' ? 1 : ('opacity' in a ? (a.opacity ?? 1) : 1);
+  const body = renderBody();
+  if (body === null) return null;
+  return alpha >= 1 ? body : <Group opacity={alpha}>{body}</Group>;
+
+  function renderBody() {
+    switch (a.kind) {
     case 'pen':
     case 'highlight':
       return (
@@ -212,10 +287,24 @@ const AnnotationItem = ({
     case 'stamp':
     case 'date':
       return <TextItem a={a} W={W} H={H} />;
-    case 'signature':
-      return (
-        <SignatureImage relPath={a.sigRelPath} x={a.x * W} y={a.y * H} w={a.w * W} h={a.w * a.aspect * W} />
+    case 'signature': {
+      const sw = a.w * W;
+      const sh = a.w * a.aspect * W;
+      const img = (
+        <SignatureImage relPath={a.sigRelPath} x={a.x * W} y={a.y * H} w={sw} h={sh} />
       );
+      // Rotation is a screen transform about the artwork's centre; the bake
+      // in engine.ts does the identical canvas.rotate so the two agree.
+      return a.rotation ? (
+        <Group
+          origin={{ x: a.x * W + sw / 2, y: a.y * H + sh / 2 }}
+          transform={[{ rotate: (a.rotation * Math.PI) / 180 }]}>
+          {img}
+        </Group>
+      ) : (
+        img
+      );
+    }
     case 'blur':
       if (!base) return null;
       return (
@@ -227,6 +316,7 @@ const AnnotationItem = ({
       );
     case 'redact':
       return <Rect x={a.x * W} y={a.y * H} width={a.w * W} height={a.h * H} color={REDACT_FILL} />;
+    }
   }
 };
 
@@ -237,6 +327,8 @@ export const AnnotationCanvas = ({
   list,
   draft,
   selectedId,
+  zoom,
+  zooming,
 }: {
   baseUri: string;
   /** Display width/height of the letterboxed page. */
@@ -245,13 +337,17 @@ export const AnnotationCanvas = ({
   list: Annotation[];
   draft: Draft | null;
   selectedId: string | null;
+  /** Live zoom scale — handles must stay a constant SCREEN size. */
+  zoom?: number;
+  /** True while a two-finger gesture is running: the overlay hides rather
+   *  than re-rendering the whole canvas on every pinch frame. */
+  zooming?: boolean;
 }) => {
   const colors = useColors();
   const base = useImage(baseUri);
   if (!skiaAvailable || !base || W <= 0 || H <= 0) return null;
 
   const selected = selectedId ? list.find((a) => a.id === selectedId) : null;
-  const selBounds = selected ? annotationBounds(selected) : null;
 
   return (
     <Canvas style={{ width: W, height: H }}>
@@ -298,17 +394,8 @@ export const AnnotationCanvas = ({
           color={draft.kind === 'redact' ? REDACT_FILL : draft.color}
         />
       ) : null}
-      {selBounds ? (
-        <Rect
-          x={selBounds.x * W - 4}
-          y={selBounds.y * H - 4}
-          width={selBounds.w * W + 8}
-          height={selBounds.h * H + 8}
-          style="stroke"
-          strokeWidth={1.5}
-          color={withAlpha(colors.primary, 0.9)}>
-          <DashPathEffect intervals={[6, 4]} />
-        </Rect>
+      {selected && !zooming ? (
+        <SelectionOverlay a={selected} W={W} H={H} zoom={zoom ?? 1} color={colors.primary} />
       ) : null}
     </Canvas>
   );

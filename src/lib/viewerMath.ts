@@ -37,3 +37,30 @@ export const anchoredTranslation = (
   'worklet';
   return (dimension / 2 - tapPoint) * (scale - 1);
 };
+
+/**
+ * Inverse of the center-origin zoom transform: a point in CONTAINER pixels →
+ * the NORMALIZED 0..1 position on the content, along one axis.
+ *
+ * Forward (as written in the annotate editor, and as `clampPan` above assumes):
+ *   `transform: [{ translateX }, { translateY }, { scale }]`
+ * RN composes left-to-right, so the LAST entry applies to the content first:
+ *   `v' = center + (v - center) * scale + translation`
+ * Inverting that and dividing by the dimension gives the expression below.
+ * Reorder the transform array and this inverse is wrong — keep them together.
+ *
+ * Two properties worth knowing (both pinned by tests): at scale 1 with no pan
+ * it is exactly `v / dimension`, i.e. the un-zoomed mapping the editor used
+ * before zoom existed; and it round-trips against `anchoredTranslation`, so a
+ * double-tap-anchored zoom leaves the tapped point mapping to itself.
+ */
+export const pageAxisFromCanvas = (
+  v: number,
+  dimension: number,
+  scale: number,
+  translation: number
+): number => {
+  'worklet';
+  if (dimension <= 0 || scale <= 0) return 0;
+  return (v - translation - dimension / 2) / (scale * dimension) + 0.5;
+};

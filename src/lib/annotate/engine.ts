@@ -83,7 +83,7 @@ const drawTextAnnotation = (
   const { Skia, PaintStyle } = getSkiaModule();
   const fontSize = a.fontScale * W;
   const label = a.kind === 'stamp' || a.kind === 'date' ? a.text.toUpperCase() : a.text;
-  const b = textBounds(a);
+  const b = textBounds(a, H / W);
   const px = a.x * W;
   const py = a.y * H;
   const pad = fontSize * 0.35;
@@ -135,6 +135,16 @@ export const drawAnnotations = (
   const font = typeface ? Skia.Font(typeface, 1) : null;
 
   for (const a of annotations) {
+    // Custom ink alpha (Phase 7) applies to the WHOLE annotation, including
+    // multi-paint ones like a stamp's border + label, so it goes on a layer
+    // rather than on each paint. Highlight keeps its own baked 0.4.
+    const alpha = a.kind === 'highlight' ? 1 : 'opacity' in a ? (a.opacity ?? 1) : 1;
+    const layered = alpha < 1;
+    if (layered) {
+      const layerPaint = Skia.Paint();
+      layerPaint.setAlphaf(Math.max(0, alpha));
+      canvas.saveLayer(layerPaint);
+    }
     switch (a.kind) {
       case 'pen':
       case 'highlight':
@@ -183,12 +193,25 @@ export const drawAnnotations = (
         if (!img) break;
         const paint = Skia.Paint();
         paint.setAntiAlias(true);
+        const dest = {
+          x: a.x * W,
+          y: a.y * H,
+          width: a.w * W,
+          height: a.w * a.aspect * W,
+        };
+        // Same centre-origin rotation the preview applies via <Group
+        // transform>, so bake and canvas stay visually equivalent.
+        if (a.rotation) {
+          canvas.save();
+          canvas.rotate(a.rotation, dest.x + dest.width / 2, dest.y + dest.height / 2);
+        }
         canvas.drawImageRect(
           img,
           { x: 0, y: 0, width: img.width(), height: img.height() },
-          { x: a.x * W, y: a.y * H, width: a.w * W, height: a.w * a.aspect * W },
+          dest,
           paint
         );
+        if (a.rotation) canvas.restore();
         break;
       }
       case 'blur': {
@@ -210,6 +233,7 @@ export const drawAnnotations = (
         break;
       }
     }
+    if (layered) canvas.restore();
   }
 };
 

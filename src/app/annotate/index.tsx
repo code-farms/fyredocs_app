@@ -281,12 +281,23 @@ export default function AnnotateIndexScreen() {
   const anyOfKind = (...kinds: string[]) =>
     Object.values(session.annotations).some((list) => list.some((a) => kinds.includes(a.kind)));
 
+  const anyRotated = () =>
+    Object.values(session.annotations).some((list) =>
+      list.some((a) => a.kind === 'signature' && !!a.rotation)
+    );
+
   /** Why annotate-mode saving is unavailable, or null when it's allowed.
    *  Probes the PDF for encryption — loading with ignoreEncryption and
    *  re-saving would silently strip the password (Phase 14's refusal). */
   const computeAnnotateBlocked = async (source: LocalDocument): Promise<string | null> => {
     if (anyOfKind('blur', 'redact')) {
       return 'Blur and redact need flattening — the original content must not survive in the copy.';
+    }
+    // Phase 7 rotation is a canvas + bake feature: pdfAnnots writes
+    // axis-aligned /Rect appearance streams, so annotation-mode saving would
+    // silently un-rotate the signature. Refusing is the honest option.
+    if (anyRotated()) {
+      return 'Rotated signatures need flattening — PDF annotations here are axis-aligned.';
     }
     if (!isFlagEnabled('onDevicePdfWriter')) return 'Annotation-mode saving is unavailable right now.';
     if (source.fileType !== 'pdf') return "Images can't hold PDF annotations — the copy is built from the image.";

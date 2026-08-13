@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Image, Pressable, View } from 'react-native';
-import { Plus, Trash2 } from 'lucide-react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { Camera, Image as ImageIcon, Plus, Trash2 } from 'lucide-react-native';
 
+import { keySignatureImage } from '@/lib/annotate/signatureImage';
 import {
   deleteSignature,
   listSignatures,
@@ -34,6 +36,36 @@ export const SignatureSheet = ({
   const colors = useColors();
   const [signatures, setSignatures] = useState<SavedSignature[]>([]);
   const [drawing, setDrawing] = useState(false);
+  const [importing, setImporting] = useState(false);
+
+  /**
+   * Import a photographed signature. Produces exactly what SignaturePad
+   * produces — a transparent, bounds-cropped PNG plus its aspect — so
+   * everything downstream (placement, bake, sign-pdf) is unchanged.
+   */
+  const importSignature = async (source: 'library' | 'camera') => {
+    if (importing) return;
+    setImporting(true);
+    try {
+      const picked =
+        source === 'camera'
+          ? await ImagePicker.launchCameraAsync({ quality: 1 })
+          : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 });
+      const asset = picked.canceled ? null : picked.assets?.[0];
+      if (!asset) return;
+      const keyed = await keySignatureImage(asset.uri);
+      if (!keyed) {
+        toast.error("Couldn't find a signature in that photo — try dark ink on light paper.");
+        return;
+      }
+      const saved = await saveSignature(keyed.pngBase64, keyed.width, keyed.height);
+      onSelect(saved);
+    } catch {
+      toast.error("Couldn't import that image.");
+    } finally {
+      setImporting(false);
+    }
+  };
 
   useEffect(() => {
     if (!visible) return;
@@ -101,6 +133,30 @@ export const SignatureSheet = ({
             icon={<Plus size={16} color={signatures.length === 0 ? colors.onBrand : colors.primary} />}
             onPress={() => setDrawing(true)}
           />
+          <View className="mt-2 flex-row gap-2">
+            <View className="flex-1">
+              <Button
+                title={importing ? 'Reading…' : 'Photo'}
+                variant="outline"
+                loading={importing}
+                icon={<ImageIcon size={16} color={colors.primary} />}
+                onPress={() => void importSignature('library')}
+              />
+            </View>
+            <View className="flex-1">
+              <Button
+                title="Camera"
+                variant="outline"
+                loading={importing}
+                icon={<Camera size={16} color={colors.primary} />}
+                onPress={() => void importSignature('camera')}
+              />
+            </View>
+          </View>
+          <Text variant="caption" tone="muted" className="mt-2 text-center">
+            Photograph a signature in dark ink on light paper — the background is
+            removed automatically.
+          </Text>
         </View>
       )}
     </BottomSheet>

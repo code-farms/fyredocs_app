@@ -54,6 +54,45 @@ const SAMPLES: Annotation[] = [
   { kind: 'redact', id: 'a13', x: 0.5, y: 0.2, w: 0.1, h: 0.05 },
 ];
 
+describe('Phase 7 optional fields (opacity, rotation)', () => {
+  // Both were added as OPTIONAL precisely so no schema bump was needed —
+  // these three tests are what that claim rests on.
+  it('round-trips when present', () => {
+    const withInk: Annotation[] = [
+      { kind: 'rect', id: 'o1', x: 0.1, y: 0.1, w: 0.2, h: 0.1, color: '#3C7DD4', strokeWidth: 0.006, opacity: 0.42 },
+      {
+        kind: 'signature',
+        id: 'o2',
+        x: 0.1,
+        y: 0.85,
+        w: 0.3,
+        aspect: 0.4,
+        sigRelPath: 'signatures/s1.png',
+        rotation: 37.5,
+      },
+    ];
+    expect(parsePage(serializePage(withInk))).toEqual(withInk);
+  });
+
+  it('still parses annotations written before they existed', () => {
+    // Verbatim pre-Phase-7 shapes: no opacity, no rotation anywhere.
+    expect(parsePage(serializePage(SAMPLES))).toEqual(SAMPLES);
+  });
+
+  it('rejects out-of-range values rather than storing nonsense', () => {
+    const bad = JSON.stringify({
+      v: 1,
+      a: [
+        { kind: 'rect', id: 'b1', x: 0, y: 0, w: 0.1, h: 0.1, color: '#000000', strokeWidth: 0.006, opacity: 5 },
+        { kind: 'rect', id: 'b2', x: 0, y: 0, w: 0.1, h: 0.1, color: '#000000', strokeWidth: 0.006, opacity: -1 },
+        { kind: 'rect', id: 'b3', x: 0, y: 0, w: 0.1, h: 0.1, color: '#000000', strokeWidth: 0.006, opacity: 'half' },
+        { kind: 'signature', id: 'b4', x: 0, y: 0, w: 0.3, aspect: 0.4, sigRelPath: 's.png', rotation: 'sideways' },
+      ],
+    });
+    expect(parsePage(bad)).toEqual([]);
+  });
+});
+
 describe('page codec', () => {
   it('round-trips every annotation kind', () => {
     expect(parsePage(serializePage(SAMPLES))).toEqual(SAMPLES);

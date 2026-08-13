@@ -11,6 +11,7 @@ import {
   DOUBLE_TAP_ZOOM,
   MAX_ZOOM,
   MIN_ZOOM,
+  pageAxisFromCanvas,
 } from '../viewerMath';
 import { IDENTITY_MATRIX, NIGHT_MATRIX, SEPIA_MATRIX, themeMatrix } from '../viewerThemes';
 
@@ -47,6 +48,52 @@ describe('anchoredTranslation', () => {
     // Tap at x=0 on a 400px page at 2.5×: shift +300 keeps the tap point put.
     expect(anchoredTranslation(0, 400, 2.5)).toBe(300);
     expect(anchoredTranslation(400, 400, 2.5)).toBe(-300);
+  });
+});
+
+describe('pageAxisFromCanvas (Phase 7 annotate zoom)', () => {
+  const D = 400;
+  /** The forward transform the editor writes, mirrored here so the test pins
+   *  the INVERSE relationship rather than restating the same algebra. */
+  const forward = (page: number, scale: number, t: number) =>
+    D / 2 + (page * D - D / 2) * scale + t;
+
+  it('is exactly the un-zoomed mapping at scale 1 with no pan', () => {
+    // This is the property that makes the zoom change backward-compatible:
+    // the editor's old norm() was precisely v / dimension.
+    for (const v of [0, 37, 200, 399, 400]) {
+      expect(pageAxisFromCanvas(v, D, 1, 0)).toBeCloseTo(v / D, 12);
+    }
+  });
+
+  it('inverts the forward transform at every scale and pan', () => {
+    for (const scale of [1, 1.5, 2.5, 4]) {
+      for (const t of [-120, 0, 90]) {
+        for (const page of [0, 0.25, 0.5, 0.75, 1]) {
+          expect(pageAxisFromCanvas(forward(page, scale, t), D, scale, t)).toBeCloseTo(page, 10);
+        }
+      }
+    }
+  });
+
+  it('round-trips against anchoredTranslation — an anchored zoom keeps the tap point put', () => {
+    for (const scale of [1.5, 2.5, 4]) {
+      for (const p of [0, 100, 200, 399]) {
+        const t = anchoredTranslation(p, D, scale);
+        expect(pageAxisFromCanvas(p, D, scale, t)).toBeCloseTo(p / D, 10);
+      }
+    }
+  });
+
+  it('maps the visible edges outside 0..1 when panned (callers clamp)', () => {
+    // At 2× centred, the left edge of the container shows page x = 0.25.
+    expect(pageAxisFromCanvas(0, D, 2, 0)).toBeCloseTo(0.25, 10);
+    expect(pageAxisFromCanvas(D, D, 2, 0)).toBeCloseTo(0.75, 10);
+  });
+
+  it('degenerate dimensions and scales resolve to 0 instead of NaN', () => {
+    expect(pageAxisFromCanvas(10, 0, 1, 0)).toBe(0);
+    expect(pageAxisFromCanvas(10, 400, 0, 0)).toBe(0);
   });
 });
 

@@ -37,6 +37,9 @@ interface AnnotateSessionValue {
   /** Page images (cache/library uris), index = page - 1. */
   pageUris: string[];
   setPageUris: (uris: string[]) => void;
+  /** Replaces ONE page's image — the zoom-settle re-render swaps in a sharper
+   *  bitmap without disturbing the other pages (or their in-flight loads). */
+  setPageUri: (page: number, uri: string) => void;
   /** Committed annotations per page index. */
   annotations: Record<number, Annotation[]>;
   setPageAnnotations: (page: number, list: Annotation[]) => void;
@@ -162,12 +165,22 @@ export const AnnotateSessionProvider = ({ children }: { children: ReactNode }) =
     [annotations]
   );
 
+  const setPageUri = useCallback((page: number, uri: string) => {
+    setPageUris((prev) => {
+      if (page < 0 || page >= prev.length || prev[page] === uri) return prev;
+      const next = [...prev];
+      next[page] = uri;
+      return next;
+    });
+  }, []);
+
   const value = useMemo(
     () => ({
       doc,
       setDoc,
       pageUris,
       setPageUris,
+      setPageUri,
       annotations,
       setPageAnnotations,
       seedAnnotations,
@@ -175,7 +188,18 @@ export const AnnotateSessionProvider = ({ children }: { children: ReactNode }) =
       flushDrafts,
       reset,
     }),
-    [doc, setDoc, pageUris, annotations, setPageAnnotations, seedAnnotations, annotatedPageCount, flushDrafts, reset]
+    [
+      doc,
+      setDoc,
+      pageUris,
+      setPageUri,
+      annotations,
+      setPageAnnotations,
+      seedAnnotations,
+      annotatedPageCount,
+      flushDrafts,
+      reset,
+    ]
   );
 
   return <AnnotateSessionContext.Provider value={value}>{children}</AnnotateSessionContext.Provider>;

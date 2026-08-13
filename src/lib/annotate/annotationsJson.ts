@@ -41,11 +41,20 @@ const isRect = (v: unknown): v is Rect => {
   return typeof v === 'object' && v !== null && isNum(r.x) && isNum(r.y) && isNum(r.w) && isNum(r.h);
 };
 
+/** Optional 0..1 alpha (Phase 7). Absent is valid — that is what keeps
+ *  pre-Phase-7 annotations parsing — but present-and-nonsense is not. */
+const isOptAlpha = (v: unknown): boolean => v === undefined || (isNum(v) && v >= 0 && v <= 1);
+
+/** Optional rotation in degrees (Phase 7). Any finite angle is accepted;
+ *  the model normalizes into 0..360 on write. */
+const isOptAngle = (v: unknown): boolean => v === undefined || isNum(v);
+
 /** Structural validation of one candidate annotation. */
 const isAnnotation = (v: unknown): v is Annotation => {
   if (typeof v !== 'object' || v === null) return false;
   const a = v as Record<string, unknown>;
   if (!isStr(a.id) || !KINDS.has(a.kind as AnnotationKind)) return false;
+  if (!isOptAlpha(a.opacity)) return false;
   switch (a.kind as AnnotationKind) {
     case 'pen':
     case 'highlight':
@@ -72,7 +81,14 @@ const isAnnotation = (v: unknown): v is Annotation => {
     case 'date':
       return isNum(a.x) && isNum(a.y) && isStr(a.text) && isStr(a.color) && isNum(a.fontScale);
     case 'signature':
-      return isNum(a.x) && isNum(a.y) && isNum(a.w) && isNum(a.aspect) && isStr(a.sigRelPath);
+      return (
+        isNum(a.x) &&
+        isNum(a.y) &&
+        isNum(a.w) &&
+        isNum(a.aspect) &&
+        isStr(a.sigRelPath) &&
+        isOptAngle(a.rotation)
+      );
     case 'blur':
     case 'redact':
       return isNum(a.x) && isNum(a.y) && isNum(a.w) && isNum(a.h);
