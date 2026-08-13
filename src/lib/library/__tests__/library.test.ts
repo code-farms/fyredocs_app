@@ -320,6 +320,17 @@ describe('schema', () => {
     expect(ddl).toContain('ALTER TABLE folders ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0');
   });
 
+  it("migration 7 widens text sources with 'text-layer' via a rebuild", () => {
+    const ddl = MIGRATIONS[6];
+    // SQLite cannot ALTER a CHECK — the create/copy/drop/rename dance.
+    expect(ddl).toContain("CHECK (source IN ('ocr','edited','text-layer'))");
+    expect(ddl).toContain('INSERT INTO document_text_new SELECT * FROM document_text');
+    expect(ddl).toContain('DROP TABLE document_text;');
+    expect(ddl).toContain('ALTER TABLE document_text_new RENAME TO document_text');
+    // The FTS shadow table is deliberately untouched: content is unchanged.
+    expect(ddl).not.toContain('document_text_fts');
+  });
+
   it('migration 2 adds the text store + FTS5 index', () => {
     const ddl = MIGRATIONS[1];
     expect(ddl).toContain('CREATE TABLE document_text');

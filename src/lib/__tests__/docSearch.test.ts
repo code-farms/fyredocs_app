@@ -3,7 +3,7 @@
  * case/whole-word toggles, and regex-special query safety.
  */
 
-import { escapeRegExp, searchDocument, splitPages } from '../docSearch';
+import { escapeRegExp, findMatches, searchDocument, splitPages } from '../docSearch';
 
 const DOC = 'The cat sat.\fA CAT and a catalog.\fno felines here\fcat';
 
@@ -55,6 +55,56 @@ describe('searchDocument', () => {
   it('empty query or empty text yields nothing', () => {
     expect(searchDocument(DOC, '   ')).toEqual({ total: 0, pages: [] });
     expect(searchDocument('', 'cat')).toEqual({ total: 0, pages: [] });
+  });
+});
+
+describe('findMatches (Phase 12 highlight offsets)', () => {
+  it('returns every character range, in order', () => {
+    const text = 'the cat sat on the catalog';
+    expect(findMatches(text, 'cat')).toEqual([
+      { start: 4, end: 7 },
+      { start: 19, end: 22 },
+    ]);
+  });
+
+  it('agrees with searchDocument on counts (it IS the counter now)', () => {
+    for (const opts of [
+      {},
+      { caseSensitive: true },
+      { wholeWord: true },
+      { caseSensitive: true, wholeWord: true },
+    ]) {
+      const viaSearch = searchDocument(DOC, 'cat', opts).total;
+      const viaMatches = splitPages(DOC).reduce(
+        (n, page) => n + findMatches(page, 'cat', opts).length,
+        0
+      );
+      expect(viaMatches).toBe(viaSearch);
+    }
+  });
+
+  it('is case-insensitive by default with offsets into the ORIGINAL string', () => {
+    const [m] = findMatches('A CAT.', 'cat');
+    expect(m).toEqual({ start: 2, end: 5 });
+  });
+
+  it('whole-word anchors at word boundaries', () => {
+    expect(findMatches('cat catalog cat', 'cat', { wholeWord: true })).toEqual([
+      { start: 0, end: 3 },
+      { start: 12, end: 15 },
+    ]);
+  });
+
+  it('does not overlap matches (advance past the previous end)', () => {
+    expect(findMatches('aaaa', 'aa')).toEqual([
+      { start: 0, end: 2 },
+      { start: 2, end: 4 },
+    ]);
+  });
+
+  it('empty query or text yields nothing', () => {
+    expect(findMatches('', 'cat')).toEqual([]);
+    expect(findMatches('text', '  ')).toEqual([]);
   });
 });
 

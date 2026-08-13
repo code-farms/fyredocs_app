@@ -36,6 +36,7 @@ import {
   rowToFolder,
   rowToTag,
   type DocumentRow,
+  type DocumentTextSource,
   type Bookmark,
   type BookmarkRow,
   type DocumentText,
@@ -306,7 +307,7 @@ export const getDocumentText = async (id: string): Promise<DocumentText | null> 
 export const setDocumentText = async (
   docId: string,
   content: string,
-  source: 'ocr' | 'edited',
+  source: DocumentTextSource,
   language?: string
 ): Promise<void> => {
   await ready();

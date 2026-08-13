@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ApiDocument } from '@/api/documentsApi';
 import { importCloudDocument, linkServerDocument, saveScanToLibrary } from '@/lib/library/importers';
 import * as store from '@/lib/library/store';
-import type { LibraryQuery, LocalDocumentPatch } from '@/lib/library/types';
+import type { DocumentTextSource, LibraryQuery, LocalDocumentPatch } from '@/lib/library/types';
 import type { JobResult } from '@/types';
 
 /**
@@ -265,7 +265,7 @@ export const useLibraryMutations = () => {
       }: {
         docId: string;
         content: string;
-        source: 'ocr' | 'edited';
+        source: DocumentTextSource;
         language?: string;
       }) => store.setDocumentText(docId, content, source, language),
       onSuccess: (_data, vars) => {

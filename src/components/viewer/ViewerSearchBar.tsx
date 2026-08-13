@@ -11,12 +11,20 @@ import { IconButton } from '@/components/ui/IconButton';
 import { Text } from '@/components/ui/Typography';
 
 /**
- * In-document search overlay (Phase 12). Searches the STORED text from the
- * Extract-text pipeline (`document_text`, \f page separators) — matches are
- * page-level (no glyph geometry exists to draw on-page highlights), and the
- * caption says so. Documents without stored text get an "Extract text" CTA
- * into the detail screen's Text tab.
+ * In-document search overlay (Phase 12). Counts and page navigation come
+ * from the STORED text (`document_text`, \f page separators). On-page
+ * highlight GEOMETRY comes separately, from the pdf.js oracle via the viewer
+ * (`onSpecChange` reports the live query upward) — and when the oracle can't
+ * serve (no rebuild yet, a scan, flag off) the caption falls back to the
+ * honest "Matches are page-level". Documents without stored text get an
+ * "Extract text" CTA into the detail screen's Text tab.
  */
+
+export interface SearchSpec {
+  query: string;
+  caseSensitive: boolean;
+  wholeWord: boolean;
+}
 
 interface ViewerSearchBarProps {
   docId: string;
@@ -24,11 +32,23 @@ interface ViewerSearchBarProps {
   pageCount: number;
   onJump: (page: number) => void;
   onClose: () => void;
+  /** Live query for the on-page highlights; null when the query empties. */
+  onSpecChange?: (spec: SearchSpec | null) => void;
+  /** True when the viewer currently has oracle rects to show — drives the
+   *  caption between "highlighted on the page" and "page-level". */
+  highlightsLive?: boolean;
 }
 
 const EMPTY: DocSearchResult = { total: 0, pages: [] };
 
-export const ViewerSearchBar = ({ docId, pageCount, onJump, onClose }: ViewerSearchBarProps) => {
+export const ViewerSearchBar = ({
+  docId,
+  pageCount,
+  onJump,
+  onClose,
+  onSpecChange,
+  highlightsLive = false,
+}: ViewerSearchBarProps) => {
   const colors = useColors();
   const router = useRouter();
   const text = useDocumentText(docId);
@@ -51,10 +71,15 @@ export const ViewerSearchBar = ({ docId, pageCount, onJump, onClose }: ViewerSea
       () => {
         setResult(empty ? EMPTY : searchDocument(content ?? '', query, { caseSensitive, wholeWord }));
         setCursor(-1);
+        // Same debounce gates the oracle work — one keystroke, one rect pass.
+        onSpecChange?.(
+          query.trim().length === 0 ? null : { query: query.trim(), caseSensitive, wholeWord }
+        );
       },
       empty ? 0 : 250
     );
     return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- onSpecChange is a setState, stable
   }, [content, query, caseSensitive, wholeWord]);
 
   const matchPages = useMemo(
@@ -117,14 +142,14 @@ export const ViewerSearchBar = ({ docId, pageCount, onJump, onClose }: ViewerSea
           <View className="mt-1 flex-row items-center justify-between px-1">
             <Text variant="caption" tone="muted">
               {query.trim().length === 0
-                ? 'Matches are page-level'
+                ? 'Search this document'
                 : matchPages.length === 0
                   ? 'No matches'
                   : `${result.total} match${result.total === 1 ? '' : 'es'} · ${Math.max(1, cursor + 1)} / ${matchPages.length} pages`}
             </Text>
             {query.trim().length > 0 && matchPages.length > 0 ? (
               <Text variant="caption" tone="muted">
-                Matches are page-level
+                {highlightsLive ? 'Highlighted on the page' : 'Matches are page-level'}
               </Text>
             ) : null}
           </View>

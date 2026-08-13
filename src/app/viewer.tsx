@@ -55,6 +55,8 @@ import { BookmarksSheet } from '@/components/viewer/BookmarksSheet';
 import { ReadAloudBar } from '@/components/viewer/ReadAloudBar';
 import { ViewerPage } from '@/components/viewer/ViewerPage';
 import { ViewerSearchBar } from '@/components/viewer/ViewerSearchBar';
+import { highlightRectsFor } from '@/lib/pdf/oracle/pageHighlights';
+import type { NormalizedRect } from '@/lib/pdf/oracle/oracleMath';
 import { ZoomablePage } from '@/components/viewer/ZoomablePage';
 
 /**
@@ -116,6 +118,17 @@ export default function ViewerScreen() {
   const [rangeOpen, setRangeOpen] = useState(false);
   const [rangeMode, setRangeMode] = useState<'share' | 'print'>('share');
   const [flashPage, setFlashPage] = useState<number | null>(null);
+  /** Live search parameters while the search bar is open — drives the
+   *  on-page highlight rects (Phase 12). Null when idle. */
+  const [searchSpec, setSearchSpec] = useState<{
+    query: string;
+    caseSensitive: boolean;
+    wholeWord: boolean;
+  } | null>(null);
+  /** Oracle-derived highlight rects per page index. Only visible pages are
+   *  ever computed; entries are dropped wholesale when the query changes. */
+  const [highlights, setHighlights] = useState<Map<number, NormalizedRect[]>>(new Map());
+  const highlightTokenRef = useRef(0);
   const [brightnessTier, setBrightnessTier] = useState<'system' | '35' | '65' | '100'>('system');
   const [ttsOpen, setTtsOpen] = useState(false);
   // Session-local read-aloud overrides, seeded from prefs (the brightness
@@ -380,6 +393,42 @@ export default function ViewerScreen() {
     },
     []
   );
+
+  // On-page search highlights (Phase 12): oracle rects for the current page
+  // and its neighbours, recomputed when the query or the page changes.
+  // Computed from the ORACLE'S page text — never from the stored blob, whose
+  // offsets don't map onto glyph geometry. A cleared query drops everything.
+  useEffect(() => {
+    const token = ++highlightTokenRef.current;
+    const source = doc.data;
+    const spec = searchSpec;
+    // Deferred a tick per the set-state-in-effect rule (established pattern).
+    const t = setTimeout(() => {
+      if (!spec || !isPdf || !source) {
+        setHighlights((prev) => (prev.size === 0 ? prev : new Map()));
+        return;
+      }
+      const targets = [currentPage, currentPage + 1, currentPage - 1].filter(
+        (p) => p >= 0 && p < pageCount
+      );
+      void (async () => {
+        for (const page of targets) {
+          const rects = await highlightRectsFor(source, page, spec.query, {
+            caseSensitive: spec.caseSensitive,
+            wholeWord: spec.wholeWord,
+          });
+          if (highlightTokenRef.current !== token) return; // stale query/page
+          if (rects === null) continue; // oracle unavailable → page-level only
+          setHighlights((prev) => {
+            const next = new Map(prev);
+            next.set(page, rects);
+            return next;
+          });
+        }
+      })();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [searchSpec, currentPage, pageCount, isPdf, doc.data]);
 
   // Resume (Phase 12): one-shot jump to the saved page once the list exists.
   // Page-granular — the offset column is reserved for later precision.
@@ -673,6 +722,7 @@ export default function ViewerScreen() {
                 theme={prefs.viewerTheme}
                 failed={failedPages.has(index)}
                 onRetry={() => requestRender(index)}
+                highlights={highlights.get(index) ?? null}
               />
             </ZoomablePage>
           </View>
@@ -752,7 +802,12 @@ export default function ViewerScreen() {
                 docId={docId}
                 pageCount={pageCount}
                 onJump={jumpAndFlash}
-                onClose={() => setSearchOpen(false)}
+                onClose={() => {
+                  setSearchOpen(false);
+                  setSearchSpec(null);
+                }}
+                onSpecChange={setSearchSpec}
+                highlightsLive={highlights.size > 0}
               />
             ) : null}
           </View>

@@ -127,6 +127,27 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (doc_id, page)
   );
   `,
+  // v6 → v7: 'text-layer' text source (Phase 9). Born-digital PDFs now
+  // extract their REAL text layer on-device via the pdf.js oracle — calling
+  // that "ocr" would be a lie the Text tab and any future sync would repeat,
+  // and it would hide which documents could benefit from a true OCR pass.
+  // SQLite cannot ALTER a CHECK, so this is the standard rebuild; the FTS
+  // shadow table is untouched (content unchanged, synced manually in
+  // store.ts). Appended rather than editing v1's CHECK in place: capability
+  // comments elsewhere say a dev-client rebuild is *pending*, which implies
+  // a device database may already exist.
+  `
+  CREATE TABLE document_text_new (
+    doc_id     TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    content    TEXT NOT NULL,
+    source     TEXT NOT NULL CHECK (source IN ('ocr','edited','text-layer')),
+    language   TEXT,
+    updated_at INTEGER NOT NULL
+  );
+  INSERT INTO document_text_new SELECT * FROM document_text;
+  DROP TABLE document_text;
+  ALTER TABLE document_text_new RENAME TO document_text;
+  `,
 ];
 
 export const LATEST_VERSION = MIGRATIONS.length;

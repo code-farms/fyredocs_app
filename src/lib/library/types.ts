@@ -237,10 +237,14 @@ export const rowToTag = (r: TagRow): LocalTag => ({
  * backend OCR sidecar; 'edited' = the user touched it, so a re-extract
  * should warn before overwriting. Pages are form-feed (\f) separated.
  */
+/** Where a document's text came from. 'text-layer' (Phase 9) = the PDF's own
+ *  text, extracted on-device — exact, not a recognition guess like 'ocr'. */
+export type DocumentTextSource = 'ocr' | 'edited' | 'text-layer';
+
 export interface DocumentText {
   docId: string;
   content: string;
-  source: 'ocr' | 'edited';
+  source: DocumentTextSource;
   language?: string;
   updatedAt: number;
 }
@@ -256,7 +260,7 @@ export interface DocumentTextRow {
 export const rowToDocumentText = (r: DocumentTextRow): DocumentText => ({
   docId: r.doc_id,
   content: r.content,
-  source: r.source === 'edited' ? 'edited' : 'ocr',
+  source: r.source === 'edited' || r.source === 'text-layer' ? r.source : 'ocr',
   language: r.language ?? undefined,
   updatedAt: r.updated_at,
 });

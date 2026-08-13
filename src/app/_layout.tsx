@@ -43,6 +43,7 @@ import { AppLockGate } from '@/auth/AppLock';
 import { ThemeProvider } from '@/theme/ThemeContext';
 import { AnimatedSplash } from '@/components/AnimatedSplash';
 import { ConfirmHost } from '@/components/ui/ConfirmSheet';
+import { PdfOracleHost } from '@/lib/pdf/oracle/PdfOracleHost';
 import { UnlockHost } from '@/components/settings/UnlockHost';
 import { ToastHost } from '@/components/ui/Toast';
 import { initLibrary } from '@/lib/library/init';
@@ -150,6 +151,10 @@ export default function RootLayout() {
                     <ToastHost />
                     <ConfirmHost />
                     <UnlockHost />
+                    {/* pdf.js text oracle (Phases 9/12): renders null until
+                        the first request, so the WebView process (30-60 MB)
+                        exists only while text work is actually happening. */}
+                    <PdfOracleHost />
                   </AppLockGate>
                 </SplashGate>
               </ActiveOrgProvider>

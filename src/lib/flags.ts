@@ -37,6 +37,11 @@ export interface FeatureFlags {
    *  offline image-to-pdf). pdf-lib is pure JS, so the capability half of
    *  the usual pair is vacuous — this flag alone gates the feature. */
   onDevicePdfWriter: boolean;
+  /** Kill switch for the Phases 9/12 pdf.js text oracle (on-device text-layer
+   *  extraction + on-page search highlights). Gated on `pdfOracleAvailable`
+   *  AND this flag — react-native-webview is a new native module, so the
+   *  capability validates on-device only after a rebuild. */
+  pdfTextOracle: boolean;
 }
 
 export const DEFAULT_FLAGS: FeatureFlags = {
@@ -46,6 +51,7 @@ export const DEFAULT_FLAGS: FeatureFlags = {
   premiumFeatures: true,
   readAloud: true,
   onDevicePdfWriter: true,
+  pdfTextOracle: true,
 };
 
 export type FlagName = keyof FeatureFlags;

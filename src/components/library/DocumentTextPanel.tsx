@@ -14,6 +14,7 @@ import { saveJobResultToLibrary, saveTextToLibrary } from '@/lib/library/importe
 import { readBase64File, toAbsoluteUri, writeTempCacheFile } from '@/lib/library/files';
 import type { LocalDocument } from '@/lib/library/types';
 import { extractPageRange, readPdfPageInfo, WRITER_MAX_BYTES } from '@/lib/pdf/writer';
+import { extractDocumentText, textLayerAvailable } from '@/lib/pdf/textLayer';
 import {
   applyChunkResult,
   assembleText,
@@ -62,7 +63,11 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
   const isImage = IMAGE_TYPES.has(doc.fileType);
   const canExtract = isPdf || isImage;
 
-  const [phase, setPhase] = useState<'idle' | 'uploading' | 'processing' | 'chunking'>('idle');
+  const [phase, setPhase] = useState<
+    'idle' | 'uploading' | 'processing' | 'chunking' | 'extracting-local'
+  >('idle');
+  /** Progress for the on-device text-layer pass (Phase 9). */
+  const [localPct, setLocalPct] = useState(0);
   const [exportOpen, setExportOpen] = useState(false);
   // Chunked extraction (Phase 17): live status + the persisted resume record.
   const [chunkStatus, setChunkStatus] = useState('');
@@ -102,6 +107,35 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
     },
   });
 
+  /** Phase 9: born-digital PDFs extract their REAL text layer on-device —
+   *  instant, offline, exact. Returns true when it handled the extraction;
+   *  false falls through to the OCR paths (scans, CJK-degraded text, oracle
+   *  off/unavailable). */
+  const tryTextLayer = async (): Promise<boolean> => {
+    if (!isPdf || !textLayerAvailable()) return false;
+    setPhase('extracting-local');
+    try {
+      const result = await extractDocumentText(doc, (done, total) =>
+        setLocalPct(total > 0 ? Math.round((done / total) * 100) : 0)
+      );
+      if (!result.ok) {
+        setPhase('idle');
+        if (result.reason === 'encrypted') {
+          toast.info('This PDF is password-protected — unlock it first, then extract.');
+          return true; // handled: OCR would hit the same wall
+        }
+        return false; // scan or no oracle — the OCR path takes over
+      }
+      await mut.setText.mutateAsync({ docId: doc.id, content: result.text, source: 'text-layer' });
+      setPhase('idle');
+      toast.success('Text extracted from the PDF’s own text layer.');
+      return true;
+    } catch {
+      setPhase('idle');
+      return false; // any surprise → OCR fallback, never a dead end
+    }
+  };
+
   const extract = async () => {
     if (text.data?.source === 'edited') {
       // Guard the user's edits — they can still re-extract from the empty
@@ -109,6 +143,8 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
       toast.info('This text was edited by hand — edit it instead of re-extracting.');
       return;
     }
+    // Text layer first (Phase 9): exact and offline when the PDF has one.
+    if (await tryTextLayer()) return;
     // Page budget (Phase 17), surfaced BEFORE the wait: big PDFs run as
     // resumable page-range chunks instead of one silent whole-document job.
     if (isPdf) {
@@ -313,6 +349,21 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
     );
   }
 
+  // ── On-device text-layer extraction (Phase 9) ──────────────────────────────
+  if (phase === 'extracting-local') {
+    return (
+      <Card>
+        <Text className="font-medium">Reading the text layer…</Text>
+        <Text variant="caption" tone="muted" className="mt-1">
+          Extracting the PDF&apos;s own text on this device — no upload, works offline.
+        </Text>
+        <View className="mt-3">
+          <ProgressBar value={localPct} />
+        </View>
+      </Card>
+    );
+  }
+
   // ── Extract-in-progress ────────────────────────────────────────────────────
   if (phase !== 'idle') {
     const processing = phase === 'processing';
@@ -365,13 +416,15 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
           title="No text yet"
           subtitle={
             canExtract
-              ? 'Run text recognition (OCR) to read, search, copy, and export the text in this document. English only for now.'
+              ? isPdf && textLayerAvailable()
+                ? "Extract the text to read, search, copy, and export it. PDFs with a real text layer extract instantly on-device; scans run text recognition (OCR, English only for now)."
+                : 'Run text recognition (OCR) to read, search, copy, and export the text in this document. English only for now.'
               : `Text extraction isn't available for .${doc.fileType} files.`
           }
           action={
             canExtract ? (
               <Button
-                title="Extract text (OCR)"
+                title={isPdf && textLayerAvailable() ? 'Extract text' : 'Extract text (OCR)'}
                 variant="gradient"
                 icon={<ScanText size={18} color={colors.onBrand} />}
                 onPress={() => void extract()}
@@ -384,9 +437,15 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
   }
 
   // ── Has text ───────────────────────────────────────────────────────────────
-  const meta = `${text.data.source === 'edited' ? 'Edited by hand' : 'Extracted (OCR)'} · ${formatRelative(
-    new Date(text.data.updatedAt)
-  )}`;
+  // Provenance is the whole point of the 'text-layer' source (Phase 9): the
+  // PDF's own text is exact; OCR is a recognition guess over pixels.
+  const sourceLabel =
+    text.data.source === 'edited'
+      ? 'Edited by hand'
+      : text.data.source === 'text-layer'
+        ? "From the PDF's text layer"
+        : 'Extracted (OCR)';
+  const meta = `${sourceLabel} · ${formatRelative(new Date(text.data.updatedAt))}`;
 
   return (
     <View>
