@@ -29,6 +29,8 @@ interface DocumentRowProps {
   onOverflow?: () => void;
   /** Trailing slot override (trash rows show the deleted-at caption). */
   right?: ReactNode;
+  /** Stable e2e selector, e.g. `library-item-0` (Maestro flows). */
+  testID?: string;
 }
 
 export const DocumentRow = ({
@@ -42,11 +44,15 @@ export const DocumentRow = ({
   onToggleFavorite,
   onOverflow,
   right,
+  testID,
 }: DocumentRowProps) => {
   const colors = useColors();
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={name}
+      testID={testID}
       className="mb-2 flex-row items-center rounded-xl border border-border bg-card p-3 active:opacity-70">
       <View className="h-10 w-10 items-center justify-center rounded-lg bg-muted">
         <FileText size={18} color={colors.primary} />

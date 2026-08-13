@@ -41,3 +41,6 @@ example
 # generated native folders
 /ios
 /android
+
+# jest coverage output (Phase 20)
+coverage/

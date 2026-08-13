@@ -44,6 +44,9 @@ const HudButton = ({
   <Pressable
     onPress={onPress}
     hitSlop={8}
+    accessibilityRole="button"
+    accessibilityLabel={label}
+    accessibilityState={{ selected: active ?? false }}
     className={`items-center rounded-full px-3 py-2 active:opacity-70 ${active ? 'bg-primary/80' : 'bg-black/40'}`}>
     {icon}
     <Text className="mt-0.5 text-xs font-medium text-white/90">{label}</Text>
@@ -320,7 +323,12 @@ export default function ScannerScreen() {
 
       {/* Top bar */}
       <View className="absolute left-0 right-0 top-14 flex-row items-center justify-between px-4">
-        <Pressable onPress={() => router.back()} hitSlop={8} className="rounded-full bg-black/40 p-2">
+        <Pressable
+          onPress={() => router.back()}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Close scanner"
+          className="rounded-full bg-black/40 p-2">
           <X size={20} color={HUD.white} />
         </Pressable>
 
@@ -331,6 +339,9 @@ export default function ScannerScreen() {
               <Pressable
                 key={m}
                 onPress={() => switchMode(m)}
+                accessibilityRole="button"
+                accessibilityLabel={m === 'auto' ? 'Auto mode' : 'Pro mode'}
+                accessibilityState={{ selected: mode === m }}
                 className={`px-4 py-1.5 ${mode === m ? 'bg-primary' : ''}`}>
                 <Text
                   className={`text-sm font-semibold capitalize ${disabled ? 'text-white/40' : 'text-white'}`}>
@@ -396,6 +407,8 @@ export default function ScannerScreen() {
                 }}
                 onLongPress={() => void captureBurst()}
                 disabled={busy}
+                accessibilityRole="button"
+                accessibilityLabel="Capture"
                 className="h-20 w-20 items-center justify-center">
                 <View
                   className={`h-16 w-16 rounded-full border-4 border-white ${busy ? 'bg-white/40' : 'bg-white'}`}
@@ -405,6 +418,8 @@ export default function ScannerScreen() {
               <Pressable
                 onPress={() => router.push('/scanner/review')}
                 disabled={session.pages.length === 0}
+                accessibilityRole="button"
+                accessibilityLabel="Review pages"
                 className={`h-12 w-12 items-center justify-center rounded-full ${
                   session.pages.length > 0 ? 'bg-primary' : 'bg-white/20'
                 }`}>

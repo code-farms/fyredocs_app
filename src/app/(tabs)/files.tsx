@@ -522,6 +522,7 @@ export default function FilesScreen() {
                 libMut.update.mutate({ id: doc.id, patch: { favorite: !doc.favorite } })
               }
               onOverflow={() => setDocActionsFor(doc)}
+              testID="library-item"
             />
           );
         }}

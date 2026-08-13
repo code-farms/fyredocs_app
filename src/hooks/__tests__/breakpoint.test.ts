@@ -4,9 +4,10 @@
  * table, and the size-driven rule — no device-type API anywhere in src/.
  */
 
-import { readdirSync, readFileSync, statSync } from 'fs';
+import { readFileSync } from 'fs';
 import { join } from 'path';
 
+import { scanSource } from '../../test/sourceScan';
 import { BREAKPOINTS, breakpointFor, gridColumns } from '../useBreakpoint';
 
 describe('breakpointFor boundaries', () => {
@@ -35,21 +36,7 @@ describe('DESIGN.md token parity', () => {
 
 describe('size-driven, never device-driven', () => {
   it('no Platform.isPad / isTablet anywhere under src/', () => {
-    const offenders: string[] = [];
-    const walk = (dir: string) => {
-      for (const name of readdirSync(dir)) {
-        if (name === '__tests__' || name === 'node_modules') continue;
-        const full = join(dir, name);
-        if (statSync(full).isDirectory()) {
-          walk(full);
-        } else if (/\.tsx?$/.test(name)) {
-          const source = readFileSync(full, 'utf8');
-          if (/Platform\.isPad|isTablet/.test(source)) offenders.push(full);
-        }
-      }
-    };
-    walk(join(__dirname, '..', '..'));
-    expect(offenders).toEqual([]);
+    expect(scanSource(/Platform\.isPad|isTablet/)).toEqual([]);
   });
 });
 

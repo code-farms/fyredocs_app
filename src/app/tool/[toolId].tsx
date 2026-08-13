@@ -329,7 +329,12 @@ export default function ToolScreen() {
                   </Text>
                   <Text className="text-xs text-muted-foreground">{formatBytes(f.size)}</Text>
                 </View>
-                <Pressable onPress={() => removeFile(f.uri)} hitSlop={8} className="p-1">
+                <Pressable
+                  onPress={() => removeFile(f.uri)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${f.name}`}
+                  className="p-1">
                   <X size={18} color={colors.mutedForeground} />
                 </Pressable>
               </View>

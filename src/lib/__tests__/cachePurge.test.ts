@@ -9,13 +9,6 @@
 import { isRasterStray, shouldSweep, shouldSweepThumb } from '../cachePurge';
 import { subsetCacheName } from '../library/pageSubset';
 
-// jest hoists mock calls above imports; the require inside the factory is
-// the official AsyncStorage mock recipe (cachePurge → preferences).
-jest.mock('@react-native-async-storage/async-storage', () =>
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  require('@react-native-async-storage/async-storage/jest/async-storage-mock')
-);
-
 const HOUR = 60 * 60 * 1000;
 
 describe('shouldSweep', () => {

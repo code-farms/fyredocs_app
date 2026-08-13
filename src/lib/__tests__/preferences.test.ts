@@ -7,13 +7,6 @@
 import { captureJpegQuality, DEFAULT_PREFERENCES, mergePreferences, ttsRateValue } from '../preferences';
 import { nextLockoutMs } from '../lockout';
 
-// jest hoists mock calls above imports; the require inside the factory is
-// the official AsyncStorage mock recipe.
-jest.mock('@react-native-async-storage/async-storage', () =>
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  require('@react-native-async-storage/async-storage/jest/async-storage-mock')
-);
-
 describe('mergePreferences', () => {
   it('null/garbage input yields pristine defaults', () => {
     expect(mergePreferences(null)).toEqual(DEFAULT_PREFERENCES);

@@ -1,0 +1,24 @@
+# Flow 03 — annotate → save (Phase 20).
+# Preconditions: a document in the library; dev client rebuilt with Skia
+# (skiaAvailable) — without it the annotate entry is gated off.
+appId: ${MAESTRO_APP_ID}
+---
+- launchApp
+- runFlow: ../helpers/unlock.yaml
+- tapOn: 'Files'
+- tapOn:
+    id: 'library-item'
+    index: 0
+- tapOn: 'Annotate'
+# Overview → first page into the page editor.
+- tapOn: 'Annotate page 1'
+# Pen is the default tool; draw one stroke across the canvas.
+- assertVisible: 'Pen'
+- swipe:
+    start: 30%, 40%
+    end: 70%, 60%
+- back
+# Save appears in the overview header once a page carries annotations.
+- tapOn: 'Save annotated copy'
+# Save-mode sheet: Flatten works for every annotation kind.
+- tapOn: 'Flatten'

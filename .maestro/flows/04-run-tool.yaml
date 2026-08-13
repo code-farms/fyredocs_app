@@ -1,0 +1,25 @@
+# Flow 04 — run a tool → save output (Phase 20).
+# Preconditions: signed in, backend reachable (scripts/dev-mobile.sh prints
+# the pairing), and at least one PDF reachable via the system file picker.
+# The system picker is OS UI — Maestro drives it on Android; on iOS the
+# files must be in "Recents" for the two-tap below to hit (ledger note).
+appId: ${MAESTRO_APP_ID}
+---
+- launchApp
+- runFlow: ../helpers/unlock.yaml
+- tapOn: 'Tools'
+- tapOn:
+    id: 'tool-compress'
+- tapOn: 'Choose files'
+# ── System picker (outside the app's tree) ──
+- tapOn:
+    index: 0
+    optional: true
+# ─────────────────────────────────────────────
+- tapOn: 'Compress.*'
+# Job lifecycle: queued → processing → done surfaces the save actions.
+- extendedWaitUntil:
+    visible: 'Save to device'
+    timeout: 60000
+- tapOn: 'Save to device'
+- assertVisible: 'Saved.*'

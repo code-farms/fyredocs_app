@@ -1,0 +1,11 @@
+# Subflow: get past the app lock if it is armed (PIN path only — Maestro
+# cannot drive biometrics; test devices must have biometric lock DISABLED
+# and, if app lock is on, a PIN of 1234 configured).
+appId: ${MAESTRO_APP_ID}
+---
+- runFlow:
+    when:
+      visible: 'Enter PIN'
+    commands:
+      - tapOn: 'PIN input'
+      - inputText: '1234'

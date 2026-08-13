@@ -1,0 +1,19 @@
+# Flow 02 — open → read → bookmark → resume (Phase 20).
+# Precondition: at least one multi-page PDF in the library (flow 01, or an
+# import) AND the dev client rebuilt with the pdf renderer module.
+appId: ${MAESTRO_APP_ID}
+---
+- launchApp
+- runFlow: ../helpers/unlock.yaml
+- runFlow: ../helpers/open-first-doc.yaml
+# Viewer chrome: the page pill proves the renderer opened the document.
+- assertVisible: 'Jump to page'
+- tapOn: 'Bookmark this page'
+# The control's label flips — the truthful next action.
+- assertVisible: 'Remove bookmark'
+# Resume: relaunch, reopen — the bookmark survived and the viewer restores.
+- stopApp
+- launchApp
+- runFlow: ../helpers/unlock.yaml
+- runFlow: ../helpers/open-first-doc.yaml
+- assertVisible: 'Remove bookmark'

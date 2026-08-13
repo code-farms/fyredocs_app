@@ -6,13 +6,6 @@
 
 import { DEFAULT_FLAGS, mergeFlags, resolveFlags, sanitizeOverrides } from '../flags';
 
-// jest hoists mock calls above imports; the require inside the factory is
-// the official AsyncStorage mock recipe.
-jest.mock('@react-native-async-storage/async-storage', () =>
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  require('@react-native-async-storage/async-storage/jest/async-storage-mock')
-);
-
 describe('DEFAULT_FLAGS', () => {
   it('every default is true — a false default would dark-launch a feature', () => {
     for (const [name, value] of Object.entries(DEFAULT_FLAGS)) {

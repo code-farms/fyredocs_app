@@ -1,0 +1,22 @@
+# Flow 01 — scan → save (Phase 20).
+# REQUIRES a physical device: the capture screen needs a real camera and
+# Pro mode's shutter; simulators cannot pass this flow.
+appId: ${MAESTRO_APP_ID}
+tags: [device-only]
+---
+- launchApp
+- runFlow: ../helpers/unlock.yaml
+- tapOn: 'Scan a document'
+# Pro mode is the drivable path (Auto opens the native scanner VC, which
+# Maestro may not reach into — recorded in E2E.md's ledger).
+- tapOn: 'Pro mode'
+- tapOn: 'Capture'
+# Single-shot capture lands on the review screen.
+- assertVisible: 'Create PDF.*'
+- tapOn: 'Create PDF.*'
+# Signed in: "Save to library" / guest: "Save on this device".
+- tapOn: 'Save .*'
+# The library is the flow's exit assertion — the new document row exists.
+- tapOn: 'Files'
+- assertVisible:
+    id: 'library-item'

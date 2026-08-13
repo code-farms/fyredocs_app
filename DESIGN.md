@@ -141,14 +141,30 @@ Rules:
 - Motion: honor `useReducedMotion()` in new animations (see Skeleton,
   BottomSheet).
 
-## Guardrail greps (run before finishing a UI change)
+## Guardrail greps (enforced by jest — `src/__tests__/guardrails.test.ts`)
+
+Since Phase 20 these run on every `npm test` as source-scan assertions
+(comment-stripped, so prose mentions of hex can't offend; `*.gen.ts` is
+skipped). The test's allowlist and this section must change together:
+
+- **Hex literals** — allowed only in `theme/colors.ts` (token source),
+  `config/tools.ts` (watermark default = document content),
+  `AnimatedSplash.tsx` (scheme-independent brand), `library/tagColors.ts`
+  (persisted content), `annotate/inkColors.ts` (baked into exported pixels),
+  `annotate/pdfAnnotsRead.ts` + `annotate/xfdf.ts` (PDF-format wire
+  fallbacks, not UI), and `shadowColor: '#000'` lines (platform convention).
+- **Tiny fonts** — `text-[10px]`/`text-[11px]` banned everywhere
+  (Typography.tsx documents the 12px floor).
+- **Font scaling** — the `allowFontScaling` prop is banned outright; the
+  baseline is `maxFontSizeMultiplier` caps in Typography.
+- Icon-only-labeled has no grep: `IconButton`'s required `label` prop
+  enforces it structurally, and the component render tests assert it.
+
+The manual one-liners, for spot checks outside jest:
 
 ```sh
-# Hex literals — expect ONLY the allowlist (colors.ts, tools.ts watermark,
-# AnimatedSplash, shadowColor lines):
 grep -rEn '#[0-9a-fA-F]{3,8}\b' src --include='*.tsx' --include='*.ts' \
-  | grep -vE 'theme/colors\.ts|__tests__|config/tools\.ts|AnimatedSplash\.tsx|shadowColor|library/tagColors\.ts|annotate/inkColors\.ts'
+  | grep -vE 'theme/colors\.ts|__tests__|config/tools\.ts|AnimatedSplash\.tsx|shadowColor|library/tagColors\.ts|annotate/inkColors\.ts|annotate/pdfAnnotsRead\.ts|annotate/xfdf\.ts|\.gen\.ts'
 
-# Tiny fonts — expect zero (Typography.tsx documents the ban):
 grep -rn 'text-\[1[01]px\]' src --include='*.tsx' | grep -v Typography.tsx
 ```

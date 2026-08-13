@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Pressable, ScrollView, View } from 'react-native';
+import { Image, Pressable, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   runOnJS,
@@ -10,29 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Slider from '@react-native-community/slider';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import {
-  ArrowUpRight,
-  CalendarDays,
-  Circle as CircleIcon,
-  Droplets,
-  Eraser,
-  EyeOff,
-  Highlighter,
-  MousePointer2,
-  Pen,
-  PenTool,
-  Plus,
-  Redo2,
-  Square,
-  Stamp as StampIcon,
-  StickyNote,
-  Strikethrough,
-  Trash2,
-  Type,
-  Underline,
-  Undo2,
-} from 'lucide-react-native';
-import type { LucideIcon } from 'lucide-react-native';
+import { Plus, Redo2, Trash2, Undo2 } from 'lucide-react-native';
 
 import { useAnnotateSession } from '@/context/AnnotateSessionContext';
 import { DEFAULT_INK, HIGHLIGHT_INK, INK_COLORS } from '@/lib/annotate/inkColors';
@@ -59,7 +37,6 @@ import {
   HIGHLIGHT_STROKE,
   STAMP_PRESETS,
   type Annotation,
-  type AnnotationKind,
   type HandleId,
   type Pt,
 } from '@/lib/annotate/model';
@@ -87,6 +64,7 @@ import { PromptModal } from '@/components/ui/PromptModal';
 import { Text } from '@/components/ui/Typography';
 import { AnnotationCanvas, type Draft } from '@/components/annotate/AnnotationCanvas';
 import { InkSheet } from '@/components/annotate/InkSheet';
+import { ToolStrip, type Tool } from '@/components/annotate/ToolStrip';
 import { SignatureSheet } from '@/components/annotate/SignatureSheet';
 
 /**
@@ -100,27 +78,6 @@ import { SignatureSheet } from '@/components/annotate/SignatureSheet';
  * Known v1 limitation: no pinch-zoom — precision on small regions comes from
  * the page rendering at device width (150 dpi upstream).
  */
-
-type Tool = 'select' | 'eraser' | AnnotationKind;
-
-const TOOLS: { id: Tool; icon: LucideIcon; label: string }[] = [
-  { id: 'select', icon: MousePointer2, label: 'Select' },
-  { id: 'eraser', icon: Eraser, label: 'Eraser' },
-  { id: 'pen', icon: Pen, label: 'Pen' },
-  { id: 'highlight', icon: Highlighter, label: 'Highlight' },
-  { id: 'underline', icon: Underline, label: 'Underline' },
-  { id: 'strike', icon: Strikethrough, label: 'Strike-through' },
-  { id: 'arrow', icon: ArrowUpRight, label: 'Arrow' },
-  { id: 'rect', icon: Square, label: 'Rectangle' },
-  { id: 'ellipse', icon: CircleIcon, label: 'Ellipse' },
-  { id: 'text', icon: Type, label: 'Text' },
-  { id: 'note', icon: StickyNote, label: 'Sticky note' },
-  { id: 'stamp', icon: StampIcon, label: 'Stamp' },
-  { id: 'date', icon: CalendarDays, label: 'Date stamp' },
-  { id: 'signature', icon: PenTool, label: 'Signature' },
-  { id: 'blur', icon: Droplets, label: 'Blur' },
-  { id: 'redact', icon: EyeOff, label: 'Redact' },
-];
 
 const DRAG_RECT_TOOLS = new Set<Tool>(['rect', 'ellipse', 'blur', 'redact']);
 const LINE_TOOLS = new Set<Tool>(['underline', 'strike', 'arrow']);
@@ -869,31 +826,13 @@ export default function AnnotatePageScreen() {
       ) : null}
 
       {/* Tool strip */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerClassName="gap-1 px-3 py-2"
-        className="max-h-16 border-t border-border">
-        {TOOLS.map((t) => {
-          const active = tool === t.id;
-          const Icon = t.icon;
-          return (
-            <Pressable
-              key={t.id}
-              onPress={() => {
-                setTool(t.id);
-                setSelectedId(null);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={t.label}
-              accessibilityState={{ selected: active }}
-              className="items-center justify-center rounded-xl px-3 py-2"
-              style={{ backgroundColor: active ? withAlpha(colors.primary, 0.15) : 'transparent' }}>
-              <Icon size={20} color={active ? colors.primary : colors.mutedForeground} />
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+      <ToolStrip
+        tool={tool}
+        onSelect={(t) => {
+          setTool(t);
+          setSelectedId(null);
+        }}
+      />
 
       <InkSheet
         visible={inkOpen}

@@ -2,17 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { FlatList, Image, Pressable, useWindowDimensions, View, type ViewToken } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import {
-  Bookmark,
-  BookmarkCheck,
-  ChevronLeft,
-  Info,
-  Printer,
-  Search,
-  Settings2,
-  Share2,
-  Volume2,
-} from 'lucide-react-native';
+import { Printer, Share2 } from 'lucide-react-native';
 
 import { usePreferences } from '@/context/PreferencesContext';
 import { useBookmarks, useDocumentText, useLibraryMutations, useLocalDocument } from '@/hooks/useLibrary';
@@ -46,7 +36,6 @@ import { ActionSheet } from '@/components/ui/ActionSheet';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { Button } from '@/components/ui/Button';
 import { ErrorState } from '@/components/ui/ErrorState';
-import { IconButton } from '@/components/ui/IconButton';
 import { PromptModal } from '@/components/ui/PromptModal';
 import { Segmented } from '@/components/ui/Segmented';
 import { Text } from '@/components/ui/Typography';
@@ -55,6 +44,7 @@ import { BookmarksSheet } from '@/components/viewer/BookmarksSheet';
 import { ReadAloudBar } from '@/components/viewer/ReadAloudBar';
 import { ViewerPage } from '@/components/viewer/ViewerPage';
 import { ViewerSearchBar } from '@/components/viewer/ViewerSearchBar';
+import { ViewerToolbar } from '@/components/viewer/ViewerToolbar';
 import { highlightRectsFor } from '@/lib/pdf/oracle/pageHighlights';
 import type { NormalizedRect } from '@/lib/pdf/oracle/oracleMath';
 import { ZoomablePage } from '@/components/viewer/ZoomablePage';
@@ -735,68 +725,27 @@ export default function ViewerScreen() {
           <View
             className="absolute left-0 right-0 top-0"
             style={{ backgroundColor: withAlpha(colors.background, 0.92) }}>
-            <View className="flex-row items-center gap-2 px-3 pb-2 pt-14">
-              <IconButton icon={ChevronLeft} label="Back" size="sm" onPress={() => router.back()} />
-              <Text variant="body-sm" numberOfLines={1} className="flex-1 font-semibold">
-                {doc.data?.name ?? ''}
-              </Text>
-              {pageCount > 1 ? (
-                <Pressable
-                  onPress={() => setJumpOpen(true)}
-                  accessibilityRole="button"
-                  accessibilityLabel="Jump to page"
-                  className="rounded-full px-2.5 py-1"
-                  style={{ backgroundColor: withAlpha(colors.primary, 0.12) }}>
-                  <Text variant="caption" className="font-semibold" style={{ color: colors.primary }}>
-                    {currentPage + 1} / {pageCount}
-                  </Text>
-                </Pressable>
-              ) : null}
-              {docId ? (
-                <IconButton
-                  icon={Search}
-                  label="Search in document"
-                  size="sm"
-                  onPress={() => setSearchOpen((v) => !v)}
-                />
-              ) : null}
-              {readAloudEnabled ? (
-                <IconButton
-                  icon={Volume2}
-                  label="Read aloud"
-                  size="sm"
-                  color={ttsOpen ? colors.primary : undefined}
-                  onPress={() => (ttsOpen ? closeTts() : setTtsOpen(true))}
-                />
-              ) : null}
-              {docId ? (
-                <IconButton
-                  icon={currentBookmark ? BookmarkCheck : Bookmark}
-                  label={currentBookmark ? 'Remove bookmark' : 'Bookmark this page'}
-                  size="sm"
-                  color={currentBookmark ? colors.primary : undefined}
-                  onPress={toggleBookmark}
-                  onLongPress={() => setMarksOpen(true)}
-                />
-              ) : null}
-              {canBuildRanges ? (
-                <IconButton
-                  icon={Share2}
-                  label="Share or print pages"
-                  size="sm"
-                  onPress={() => setExportOpen(true)}
-                />
-              ) : null}
-              {docId ? (
-                <IconButton
-                  icon={Info}
-                  label="Document details"
-                  size="sm"
-                  onPress={() => router.push({ pathname: '/library/[id]', params: { id: docId } })}
-                />
-              ) : null}
-              <IconButton icon={Settings2} label="Viewer settings" size="sm" onPress={() => setSheetOpen(true)} />
-            </View>
+            <ViewerToolbar
+              title={doc.data?.name ?? ''}
+              currentPage={currentPage}
+              pageCount={pageCount}
+              onBack={() => router.back()}
+              onJumpToPage={() => setJumpOpen(true)}
+              hasDoc={!!docId}
+              onToggleSearch={() => setSearchOpen((v) => !v)}
+              readAloudEnabled={readAloudEnabled}
+              ttsActive={ttsOpen}
+              onToggleReadAloud={() => (ttsOpen ? closeTts() : setTtsOpen(true))}
+              bookmarked={!!currentBookmark}
+              onToggleBookmark={toggleBookmark}
+              onOpenBookmarks={() => setMarksOpen(true)}
+              canShare={canBuildRanges}
+              onShare={() => setExportOpen(true)}
+              onOpenDetails={() =>
+                docId ? router.push({ pathname: '/library/[id]', params: { id: docId } }) : undefined
+              }
+              onOpenSettings={() => setSheetOpen(true)}
+            />
             {searchOpen && docId ? (
               <ViewerSearchBar
                 docId={docId}

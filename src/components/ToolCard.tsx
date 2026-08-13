@@ -17,6 +17,9 @@ export const ToolCard = ({ tool, compact = false }: { tool: ToolDefinition; comp
   return (
     <Pressable
       onPress={() => router.push(toolHref(tool) as Href)}
+      accessibilityRole="button"
+      accessibilityLabel={tool.navLabel ?? tool.name}
+      testID={`tool-${tool.id}`}
       className="mb-3 flex-row items-center rounded-2xl border border-border bg-card p-4 active:opacity-70">
       <View
         className="h-11 w-11 items-center justify-center rounded-xl"

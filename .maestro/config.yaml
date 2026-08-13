@@ -1,0 +1,13 @@
+# Maestro workspace config (Phase 20). Maestro only — Detox is explicitly
+# out of scope (TODO.md). Run against a DEV CLIENT build, not Expo Go:
+# see E2E.md for the full procedure.
+#
+# App id differs per platform:
+#   iOS:     com.anonymous.fyredocs-app
+#   Android: com.anonymous.fyredocs_app
+# Flows read it from the MAESTRO_APP_ID env var:
+#   MAESTRO_APP_ID=com.anonymous.fyredocs-app maestro test .maestro/flows
+flows:
+  - flows/*.yaml
+executionOrder:
+  continueOnFailure: true

@@ -1,0 +1,15 @@
+# Flow 05 — app-lock unlock (Phase 20). PIN path ONLY: Maestro cannot drive
+# biometric prompts, so the test device must have app lock configured with
+# PIN 1234 and biometrics disabled (Settings → App lock).
+appId: ${MAESTRO_APP_ID}
+---
+- launchApp:
+    stopApp: true
+# The lock gate stands between splash and the tabs.
+- assertVisible: 'Enter PIN'
+- tapOn: 'PIN input'
+- inputText: '1234'
+# Past the gate: the tab bar proves the unlock resolved.
+- assertVisible: 'Files'
+# Wrong-PIN feedback: relock by backgrounding is device-policy dependent —
+# covered by the attempt-feedback unit tests (lockout.ts), not repeated here.

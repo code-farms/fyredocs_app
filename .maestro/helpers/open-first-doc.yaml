@@ -1,0 +1,10 @@
+# Subflow: from anywhere, open the first library document into the viewer.
+# Precondition: at least one document exists on the device (run flow 01
+# first, or import one via the Files tab).
+appId: ${MAESTRO_APP_ID}
+---
+- tapOn: 'Files'
+- tapOn:
+    id: 'library-item'
+    index: 0
+- tapOn: 'Read'
