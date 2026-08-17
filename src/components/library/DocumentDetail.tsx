@@ -60,6 +60,7 @@ import { composeEmail, mailAvailable } from '@/lib/mailer';
 import { printAvailable, printFile } from '@/lib/printing';
 import { ActionSheet } from '@/components/ui/ActionSheet';
 import { DocumentTextPanel } from '@/components/library/DocumentTextPanel';
+import { DocumentTimeline } from '@/components/library/DocumentTimeline';
 import { PdfPreview } from '@/components/library/PdfPreview';
 import { DocumentTools } from '@/components/library/DocumentTools';
 import { FolderPickerSheet } from '@/components/library/FolderPickerSheet';
@@ -486,6 +487,8 @@ export const DocumentDetail = ({
         {document.pageCount ? <MetaRow label="Pages" value={String(document.pageCount)} /> : null}
         <MetaRow label="Type" value={document.fileType.toUpperCase()} last />
       </Card>
+
+      <DocumentTimeline docId={document.id} />
 
       <View className="mt-4 flex-row gap-2">
         <ToggleChip

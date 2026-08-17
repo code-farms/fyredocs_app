@@ -42,6 +42,11 @@ export interface FeatureFlags {
    *  AND this flag — react-native-webview is a new native module, so the
    *  capability validates on-device only after a rebuild. */
   pdfTextOracle: boolean;
+  /** Kill switch for the local activity trail: gates BOTH recording (no
+   *  activity_log writes, no outbox enqueue/flush) and the UI entry points
+   *  (Activity screen, per-document timeline). Existing rows stay until
+   *  retention prunes them — the flag stops the pen, not the archive. */
+  activityTracking: boolean;
 }
 
 export const DEFAULT_FLAGS: FeatureFlags = {
@@ -52,6 +57,7 @@ export const DEFAULT_FLAGS: FeatureFlags = {
   readAloud: true,
   onDevicePdfWriter: true,
   pdfTextOracle: true,
+  activityTracking: true,
 };
 
 export type FlagName = keyof FeatureFlags;

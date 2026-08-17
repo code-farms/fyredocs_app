@@ -3,6 +3,9 @@ import { Share, View } from 'react-native';
 import { Copy, Link2, Share2 } from 'lucide-react-native';
 
 import { createShareLink, type ShareExpiry, type ShareLink } from '@/api/shareApi';
+import { useAuth } from '@/auth/authContext';
+import { SERVER_EVENTS } from '@/lib/activity/events';
+import { trackActivity } from '@/lib/activity/track';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { toAbsoluteUri } from '@/lib/library/files';
 import type { LocalDocument } from '@/lib/library/types';
@@ -35,6 +38,7 @@ export const ShareLinkSheet = ({
 }) => {
   const colors = useColors();
   const upload = useFileUpload();
+  const { isAuthenticated } = useAuth();
   const [expiry, setExpiry] = useState<ShareExpiry>('24h');
   const [creating, setCreating] = useState(false);
   const [link, setLink] = useState<ShareLink | null>(null);
@@ -57,6 +61,10 @@ export const ShareLinkSheet = ({
         },
       ]);
       const created = await createShareLink(ids[0], expiry);
+      trackActivity(
+        { eventType: SERVER_EVENTS.shareLinkCreated, docId: doc.id },
+        { signedIn: isAuthenticated }
+      );
       setLink(created);
     } catch {
       toast.error("Couldn't create the share link — check your connection.");

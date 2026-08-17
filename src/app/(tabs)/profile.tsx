@@ -1,7 +1,7 @@
 import { Image, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { BarChart3, Bell, Building2, FileDown, LogOut, Settings } from 'lucide-react-native';
+import { BarChart3, Bell, Building2, FileDown, History, LogOut, Settings } from 'lucide-react-native';
 
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -9,6 +9,7 @@ import { confirm } from '@/components/ui/ConfirmSheet';
 import { Heading, Text } from '@/components/ui/Typography';
 import { SettingsRow } from '@/components/settings/SettingsRow';
 import { useAuth } from '@/auth/authContext';
+import { getFlags } from '@/lib/flags';
 import { useActiveOrg } from '@/context/ActiveOrgContext';
 import { useOrgs } from '@/hooks/useOrgs';
 import { useColors } from '@/theme/colors';
@@ -114,6 +115,13 @@ export default function ProfileScreen() {
             label="Exports"
             onPress={() => router.push('/exports')}
           />
+          {getFlags().activityTracking ? (
+            <SettingsRow
+              icon={<History size={20} color={colors.primary} />}
+              label="Activity"
+              onPress={() => router.push('/activity')}
+            />
+          ) : null}
           {isAdmin ? (
             <SettingsRow
               icon={<BarChart3 size={20} color={colors.primary} />}

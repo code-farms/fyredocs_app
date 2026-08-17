@@ -281,3 +281,134 @@ export const folderPath = (
   }
   return path;
 };
+
+// ─── Activity trail ───
+
+export interface ActivityRowInput {
+  id: string;
+  eventType: string;
+  docId?: string | null;
+  entityType?: string | null;
+  entityId?: string | null;
+  status?: string;
+  /** Whitelisted JSON string. Callers must never place titles, paths, or
+   *  extracted text here — display names come from the JOIN at read time. */
+  metadata?: string | null;
+  sessionId?: string | null;
+  occurredAt: number;
+}
+
+export const buildInsertActivity = (row: ActivityRowInput): BuiltQuery => ({
+  sql:
+    'INSERT INTO activity_log ' +
+    '(id, event_type, doc_id, entity_type, entity_id, status, metadata, session_id, occurred_at) ' +
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  params: [
+    row.id,
+    row.eventType,
+    row.docId ?? null,
+    row.entityType ?? null,
+    row.entityId ?? null,
+    row.status ?? 'success',
+    row.metadata ?? null,
+    row.sessionId ?? null,
+    row.occurredAt,
+  ],
+});
+
+/**
+ * Activity feed, newest first, with the document title JOINed in at read
+ * time. Three row classes survive the WHERE:
+ *  - rows with no document (auth, settings, ...)
+ *  - rows whose document was deleted (d.id IS NULL → "Deleted document")
+ *  - rows whose document is visible (hiddenExclusion — same fragment as every
+ *    other read path; an activity feed must not become the one leak path
+ *    that reveals a hidden folder's contents)
+ */
+export const buildActivityFeed = (limit: number, offset = 0): BuiltQuery => ({
+  sql:
+    'SELECT a.*, d.name AS doc_title FROM activity_log a ' +
+    'LEFT JOIN documents d ON d.id = a.doc_id ' +
+    `WHERE (a.doc_id IS NULL OR d.id IS NULL OR ${hiddenExclusion('d.folder_id')}) ` +
+    'ORDER BY a.occurred_at DESC LIMIT ? OFFSET ?',
+  params: [limit, offset],
+});
+
+/** Timeline for one document, newest first. The caller already holds a
+ *  visible document, so no hidden filter is needed here. */
+export const buildDocActivity = (docId: string, limit: number): BuiltQuery => ({
+  sql:
+    'SELECT * FROM activity_log WHERE doc_id = ? ORDER BY occurred_at DESC LIMIT ?',
+  params: [docId, limit],
+});
+
+/** Deleting a document deletes its trail — a hidden or sensitive document
+ *  must leave no trace in the feed after removal. */
+export const buildPurgeActivityForDoc = (docId: string): BuiltQuery => ({
+  sql: 'DELETE FROM activity_log WHERE doc_id = ?',
+  params: [docId],
+});
+
+/** Age-based retention: drop rows older than the cutoff (ms epoch). */
+export const buildPruneActivityByAge = (cutoff: number): BuiltQuery => ({
+  sql: 'DELETE FROM activity_log WHERE occurred_at < ?',
+  params: [cutoff],
+});
+
+/** Size-based retention: keep only the newest maxRows rows. */
+export const buildPruneActivityByCount = (maxRows: number): BuiltQuery => ({
+  sql:
+    'DELETE FROM activity_log WHERE id NOT IN ' +
+    '(SELECT id FROM activity_log ORDER BY occurred_at DESC LIMIT ?)',
+  params: [maxRows],
+});
+
+// ─── Activity outbox (server-bound subset) ───
+
+export const buildEnqueueOutbox = (
+  id: string,
+  payload: string,
+  now: number
+): BuiltQuery => ({
+  sql:
+    'INSERT INTO activity_outbox (id, payload, status, attempts, next_attempt_at, created_at) ' +
+    "VALUES (?, ?, 'PENDING', 0, ?, ?)",
+  params: [id, payload, now, now],
+});
+
+/** Due batch: PENDING or FAILED-but-retryable, oldest first. */
+export const buildListDueOutbox = (now: number, limit: number): BuiltQuery => ({
+  sql:
+    "SELECT * FROM activity_outbox WHERE status IN ('PENDING','SYNCING') " +
+    'AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ' +
+    'ORDER BY created_at ASC LIMIT ?',
+  params: [now, limit],
+});
+
+export const buildDeleteOutbox = (ids: string[]): BuiltQuery => ({
+  sql: `DELETE FROM activity_outbox WHERE id IN (${ids.map(() => '?').join(', ')})`,
+  params: ids,
+});
+
+/**
+ * Failure bookkeeping: attempts++ and schedule the retry. Rows that exhaust
+ * maxAttempts flip to terminal FAILED (swept later); the backoff value is
+ * computed by the caller so the schedule stays in one testable place.
+ */
+export const buildOutboxFailure = (
+  id: string,
+  nextAttemptAt: number,
+  maxAttempts: number
+): BuiltQuery => ({
+  sql:
+    'UPDATE activity_outbox SET attempts = attempts + 1, next_attempt_at = ?, ' +
+    "status = CASE WHEN attempts + 1 >= ? THEN 'FAILED' ELSE 'PENDING' END " +
+    'WHERE id = ?',
+  params: [nextAttemptAt, maxAttempts, id],
+});
+
+/** Terminal-FAILED rows older than the cutoff are dropped for good. */
+export const buildPruneOutbox = (cutoff: number): BuiltQuery => ({
+  sql: "DELETE FROM activity_outbox WHERE status = 'FAILED' AND created_at < ?",
+  params: [cutoff],
+});

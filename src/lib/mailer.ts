@@ -7,6 +7,8 @@
  * is involved (the backend's mailer is auth-service-private by design).
  */
 
+import { recordActivity } from '@/lib/library/store';
+
 type MailComposerModule = {
   isAvailableAsync: () => Promise<boolean>;
   composeAsync: (options: {
@@ -45,4 +47,5 @@ export const composeEmail = async (options: {
     body: options.body,
     attachments: options.attachment ? [options.attachment] : undefined,
   });
+  void recordActivity({ eventType: 'share.emailed' });
 };

@@ -8,6 +8,9 @@ import { normalizeOptions } from '@/lib/jobOptions';
 import { ApiJob, mapApiJob } from '@/lib/jobMapper';
 import { setJobWorkspaceHint } from '@/api/documentsApi';
 import { getActiveOrgId } from '@/context/ActiveOrgContext';
+import { useAuth } from '@/auth/authContext';
+import { SERVER_EVENTS } from '@/lib/activity/events';
+import { trackActivity } from '@/lib/activity/track';
 
 export { normalizeOptions };
 
@@ -48,6 +51,38 @@ export const useJob = ({
   const attemptsRef = useRef(0);
   const maxProgressRef = useRef(0);
   const lastJobRef = useRef<{ toolId: ToolId; fileIds: string[]; options: ToolOptions } | null>(null);
+  const { isAuthenticated } = useAuth();
+  // Mirrors so long-lived poll closures see current auth state, and each
+  // server job emits exactly one terminal activity event even if a terminal
+  // poll response is observed twice.
+  const signedInRef = useRef(isAuthenticated);
+  useEffect(() => {
+    signedInRef.current = isAuthenticated;
+  }, [isAuthenticated]);
+  const trackedTerminalRef = useRef<string | null>(null);
+
+  const trackTerminal = useCallback(
+    (
+      jobId: string,
+      toolId: ToolId,
+      status: 'success' | 'failed' | 'cancelled',
+      extra?: { failureReason?: string; errorCode?: string }
+    ) => {
+      if (trackedTerminalRef.current === jobId) return;
+      trackedTerminalRef.current = jobId;
+      const eventType =
+        status === 'success'
+          ? SERVER_EVENTS.jobCompleted
+          : status === 'cancelled'
+            ? SERVER_EVENTS.jobCancelled
+            : SERVER_EVENTS.jobFailed;
+      trackActivity(
+        { eventType, status, toolId, correlationId: jobId, ...extra },
+        { signedIn: signedInRef.current }
+      );
+    },
+    []
+  );
 
   const stopPolling = useCallback(() => {
     if (pollingTimerRef.current) {
@@ -80,11 +115,16 @@ export const useJob = ({
 
           if (mappedJob.state === 'completed') {
             stopPolling();
+            trackTerminal(jobId, toolId, 'success');
             onComplete?.(mappedJob);
             return;
           }
           if (mappedJob.state === 'failed') {
             stopPolling();
+            trackTerminal(jobId, toolId, 'failed', {
+              failureReason: mappedJob.error?.message,
+              errorCode: mappedJob.error?.code,
+            });
             // Phase 19: every consumer gets a human sentence, never the raw
             // worker string — see jobErrors.ts for the code/reason table.
             onError?.(humanizeJobFailure(mappedJob.error?.code, mappedJob.error?.message));
@@ -101,6 +141,10 @@ export const useJob = ({
                 : prev
             );
             stopPolling();
+            trackTerminal(jobId, toolId, 'failed', {
+              failureReason: message,
+              errorCode: 'POLLING_FAILED',
+            });
             onError?.(message);
             return;
           }
@@ -110,7 +154,7 @@ export const useJob = ({
 
       void poll();
     },
-    [maxPollingAttempts, onComplete, onError, pollingInterval, stopPolling]
+    [maxPollingAttempts, onComplete, onError, pollingInterval, stopPolling, trackTerminal]
   );
 
   const createJob = useCallback(
@@ -153,6 +197,17 @@ export const useJob = ({
           });
 
           const mappedJob = mapApiJob(apiResponse.data, toolId, normalizedIds, options);
+          trackedTerminalRef.current = null;
+          trackActivity(
+            {
+              eventType: SERVER_EVENTS.jobStarted,
+              status: 'started',
+              toolId,
+              correlationId: mappedJob.id,
+              metadata: { fileCount: normalizedIds.length },
+            },
+            { signedIn: signedInRef.current }
+          );
           setJob(mappedJob);
 
           const activeOrg = getActiveOrgId();
@@ -173,9 +228,10 @@ export const useJob = ({
   const cancelJob = useCallback(() => {
     if (!job) return;
     stopPolling();
+    trackTerminal(job.id, job.toolId, 'cancelled');
     void apiRequest(buildJobPath(job.toolId, job.id), { method: 'DELETE' }).catch(() => undefined);
     setJob({ ...job, state: 'failed', error: { code: 'CANCELLED', message: 'Job was cancelled.', isRetryable: true } });
-  }, [job, stopPolling]);
+  }, [job, stopPolling, trackTerminal]);
 
   const retryJob = useCallback(() => {
     if (lastJobRef.current) {

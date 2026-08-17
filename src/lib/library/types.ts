@@ -264,3 +264,65 @@ export const rowToDocumentText = (r: DocumentTextRow): DocumentText => ({
   language: r.language ?? undefined,
   updatedAt: r.updated_at,
 });
+
+// ─── Activity trail ───
+
+export interface ActivityEntry {
+  id: string;
+  eventType: string;
+  docId: string | null;
+  /** Joined at read time; null when the row has no document, undefined when
+   *  the query did not join (per-document timeline already knows the doc). */
+  docTitle?: string | null;
+  entityType: string | null;
+  entityId: string | null;
+  status: string;
+  metadata: Record<string, unknown> | null;
+  sessionId: string | null;
+  occurredAt: number;
+}
+
+export interface ActivityRow {
+  id: string;
+  event_type: string;
+  doc_id: string | null;
+  doc_title?: string | null;
+  entity_type: string | null;
+  entity_id: string | null;
+  status: string;
+  metadata: string | null;
+  session_id: string | null;
+  occurred_at: number;
+}
+
+export const rowToActivityEntry = (r: ActivityRow): ActivityEntry => {
+  let metadata: Record<string, unknown> | null = null;
+  if (r.metadata) {
+    try {
+      metadata = JSON.parse(r.metadata) as Record<string, unknown>;
+    } catch {
+      metadata = null;
+    }
+  }
+  return {
+    id: r.id,
+    eventType: r.event_type,
+    docId: r.doc_id,
+    docTitle: r.doc_title,
+    entityType: r.entity_type,
+    entityId: r.entity_id,
+    status: r.status,
+    metadata,
+    sessionId: r.session_id,
+    occurredAt: r.occurred_at,
+  };
+};
+
+export interface OutboxRow {
+  id: string;
+  payload: string;
+  status: 'PENDING' | 'SYNCING' | 'SYNCED' | 'FAILED';
+  attempts: number;
+  next_attempt_at: number | null;
+  created_at: number;
+}

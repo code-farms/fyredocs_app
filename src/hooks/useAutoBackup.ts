@@ -5,6 +5,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/auth/authContext';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { backupDue, getLastBackupAt, runBackup } from '@/lib/backup';
+import { SERVER_EVENTS } from '@/lib/activity/events';
+import { trackActivity } from '@/lib/activity/track';
 import { isFlagEnabled } from '@/lib/flags';
 import { getPreferences } from '@/lib/preferences';
 import { toast } from '@/lib/toast';
@@ -42,6 +44,13 @@ export const useAutoBackup = (): void => {
         const summary = await runBackup((files) => uploadAllRef.current(files));
         if (summary.backedUp > 0) {
           toast.success(`Backed up ${summary.backedUp} document${summary.backedUp === 1 ? '' : 's'}`);
+          trackActivity(
+            {
+              eventType: SERVER_EVENTS.backupCompleted,
+              metadata: { fileCount: summary.backedUp },
+            },
+            { signedIn: true }
+          );
           void queryClient.invalidateQueries({ queryKey: ['documents'] });
         }
         if (summary.failed > 0) {

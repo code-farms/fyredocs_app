@@ -10,6 +10,8 @@
  * no parameter for it here.
  */
 
+import { recordActivity } from '@/lib/library/store';
+
 type PrintModule = { printAsync: (options: { uri: string }) => Promise<void> };
 
 let printMod: PrintModule | null = null;
@@ -31,4 +33,6 @@ export const printAvailable = printMod !== null;
 export const printFile = async (uri: string): Promise<void> => {
   if (!printMod) throw new Error('Printing unavailable in this runtime');
   await printMod.printAsync({ uri });
+  // After the await: an iOS cancel rejects above and never records.
+  void recordActivity({ eventType: 'share.printed' });
 };

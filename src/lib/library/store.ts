@@ -28,7 +28,26 @@ import {
   buildUpdateDocument,
   ftsMatchExpr,
   wouldCreateCycle,
+  buildInsertActivity,
+  buildActivityFeed,
+  buildDocActivity,
+  buildPurgeActivityForDoc,
+  buildPruneActivityByAge,
+  buildPruneActivityByCount,
+  buildEnqueueOutbox,
+  buildListDueOutbox,
+  buildDeleteOutbox,
+  buildOutboxFailure,
+  buildPruneOutbox,
 } from './queryBuilder';
+import { getFlags } from '@/lib/flags';
+import {
+  buildMetadata,
+  getSessionId as getActivitySessionId,
+  nextAttemptAt,
+  OUTBOX_MAX_ATTEMPTS,
+  OUTBOX_FAILED_RETENTION_MS,
+} from '@/lib/activity/engine';
 import {
   rowToDocument,
   rowToBookmark,
@@ -49,6 +68,10 @@ import {
   type LocalFolder,
   type LocalTag,
   type TagRow,
+  type ActivityEntry,
+  type ActivityRow,
+  type OutboxRow,
+  rowToActivityEntry,
 } from './types';
 
 // ─── Documents ───────────────────────────────────────────────────────────────
@@ -110,6 +133,11 @@ export const createDocument = async (input: CreateLocalDocumentInput): Promise<L
       now,
     ]
   );
+  void recordActivity({
+    eventType: 'document.imported',
+    docId: input.id,
+    metadata: { fileSize: input.fileSize, source: input.source },
+  });
   return (await getDocument(input.id)) as LocalDocument;
 };
 
@@ -117,6 +145,17 @@ export const updateDocument = async (id: string, patch: LocalDocumentPatch): Pro
   await ready();
   const built = buildUpdateDocument(id, patch, Date.now());
   if (built) await getDb().runAsync(built.sql, built.params);
+  // Activity derives from the patch shape, not a caller-passed label, so
+  // every entry point (list row menu, detail sheet, future callers) records
+  // identically. The new name itself is NOT stored — titles join at render.
+  if (patch.name !== undefined) void recordActivity({ eventType: 'document.renamed', docId: id });
+  if (patch.folderId !== undefined) void recordActivity({ eventType: 'document.moved', docId: id });
+  if (patch.favorite !== undefined) {
+    void recordActivity({
+      eventType: patch.favorite ? 'document.favorited' : 'document.unfavorited',
+      docId: id,
+    });
+  }
 };
 
 /** Records that the document's bytes/metadata were refreshed from the cloud. */
@@ -236,6 +275,7 @@ export const duplicateDocument = async (id: string): Promise<LocalDocument | nul
      SELECT ?, page, data, ? FROM document_annotations WHERE doc_id = ?`,
     [copyId, now, id]
   );
+  void recordActivity({ eventType: 'document.duplicated', docId: copyId });
   return getDocument(copyId);
 };
 
@@ -246,6 +286,7 @@ export const trashDocument = async (id: string): Promise<void> => {
     Date.now(),
     id,
   ]);
+  void recordActivity({ eventType: 'document.trashed', docId: id });
 };
 
 export const restoreDocument = async (id: string): Promise<void> => {
@@ -254,6 +295,7 @@ export const restoreDocument = async (id: string): Promise<void> => {
     Date.now(),
     id,
   ]);
+  void recordActivity({ eventType: 'document.restored', docId: id });
 };
 
 /** Permanent delete: row first (truth), then bytes + thumbnail. The FTS row
@@ -265,6 +307,9 @@ export const purgeDocument = async (id: string): Promise<void> => {
   if (!doc) return;
   await getDb().runAsync('DELETE FROM document_text_fts WHERE doc_id = ?', [id]);
   await getDb().runAsync('DELETE FROM documents WHERE id = ?', [id]);
+  // Its activity trail goes with it — a permanently deleted (possibly
+  // hidden) document must not remain reconstructable from the feed.
+  await purgeActivityForDoc(id);
   const secure = getPreferences().secureDelete;
   deleteLibraryFile(doc.filePath, { secure });
   if (doc.thumbnailPath) deleteLibraryFile(doc.thumbnailPath, { secure });
@@ -326,6 +371,15 @@ export const setDocumentText = async (
       content,
     ]);
   });
+  // Manual text edits are not an extraction event; only ocr/text-layer count.
+  // Only source/language reach the row — never the content.
+  if (source !== 'edited') {
+    void recordActivity({
+      eventType: 'ocr.completed',
+      docId,
+      metadata: { source, ...(language ? { language } : {}) },
+    });
+  }
 };
 
 export const deleteDocumentText = async (docId: string): Promise<void> => {
@@ -451,6 +505,7 @@ export const touchLastOpened = async (id: string): Promise<void> => {
   // Deliberately does NOT bump updated_at — reading a document must not
   // churn the "date" sort.
   await getDb().runAsync('UPDATE documents SET last_opened_at = ? WHERE id = ?', [Date.now(), id]);
+  void recordActivity({ eventType: 'document.opened', docId: id });
 };
 
 export const libraryStats = async (): Promise<LibraryStats> => {
@@ -627,4 +682,123 @@ export const sweepOrphanFiles = async (): Promise<number> => {
     if (row.thumbnail_path) referenced.add(row.thumbnail_path);
   }
   return sweepOrphans(referenced);
+};
+
+// ─── Activity trail ──────────────────────────────────────────────────────────
+// Recording is fire-and-forget: every accessor swallows its own failure so a
+// broken trail can never break the action it describes. The activityTracking
+// flag gates writes here (the single funnel) rather than at each call site.
+
+const ACTIVITY_RETENTION_DAYS = 90;
+const ACTIVITY_MAX_ROWS = 5000;
+
+export interface RecordActivityInput {
+  eventType: string;
+  docId?: string | null;
+  entityType?: string | null;
+  entityId?: string | null;
+  status?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export const recordActivity = async (input: RecordActivityInput): Promise<void> => {
+  try {
+    if (!getFlags().activityTracking) return;
+    await ready();
+    const { sql, params } = buildInsertActivity({
+      id: newId(),
+      eventType: input.eventType,
+      docId: input.docId ?? null,
+      entityType: input.entityType ?? null,
+      entityId: input.entityId ?? null,
+      status: input.status ?? 'success',
+      metadata: buildMetadata(input.metadata),
+      sessionId: getActivitySessionId(),
+      occurredAt: Date.now(),
+    });
+    await getDb().runAsync(sql, params);
+  } catch (e) {
+    console.warn('[activity] record failed', e);
+  }
+};
+
+export const getActivityFeed = async (limit = 200, offset = 0): Promise<ActivityEntry[]> => {
+  await ready();
+  const { sql, params } = buildActivityFeed(limit, offset);
+  const rows = await getDb().getAllAsync<ActivityRow>(sql, params);
+  return rows.map(rowToActivityEntry);
+};
+
+export const getDocumentActivity = async (docId: string, limit = 100): Promise<ActivityEntry[]> => {
+  await ready();
+  const { sql, params } = buildDocActivity(docId, limit);
+  const rows = await getDb().getAllAsync<ActivityRow>(sql, params);
+  return rows.map(rowToActivityEntry);
+};
+
+/** Called from the document delete path: a removed document leaves no trace. */
+export const purgeActivityForDoc = async (docId: string): Promise<void> => {
+  try {
+    await ready();
+    const { sql, params } = buildPurgeActivityForDoc(docId);
+    await getDb().runAsync(sql, params);
+  } catch (e) {
+    console.warn('[activity] purge failed', e);
+  }
+};
+
+/** Boot-time retention: age first, then the row cap. Same posture as
+ *  purgeExpiredTrash — local data gets local retention. */
+export const pruneActivity = async (): Promise<void> => {
+  try {
+    await ready();
+    const cutoff = Date.now() - ACTIVITY_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+    const byAge = buildPruneActivityByAge(cutoff);
+    await getDb().runAsync(byAge.sql, byAge.params);
+    const byCount = buildPruneActivityByCount(ACTIVITY_MAX_ROWS);
+    await getDb().runAsync(byCount.sql, byCount.params);
+    const outbox = buildPruneOutbox(Date.now() - OUTBOX_FAILED_RETENTION_MS);
+    await getDb().runAsync(outbox.sql, outbox.params);
+  } catch (e) {
+    console.warn('[activity] prune failed', e);
+  }
+};
+
+// ─── Activity outbox ─────────────────────────────────────────────────────────
+
+export const enqueueActivityOutbox = async (payload: object): Promise<void> => {
+  try {
+    if (!getFlags().activityTracking) return;
+    await ready();
+    const id = newId();
+    const body = JSON.stringify({ ...payload, clientEventId: id });
+    const { sql, params } = buildEnqueueOutbox(id, body, Date.now());
+    await getDb().runAsync(sql, params);
+  } catch (e) {
+    console.warn('[activity] outbox enqueue failed', e);
+  }
+};
+
+export const listDueActivityOutbox = async (limit = 50): Promise<OutboxRow[]> => {
+  await ready();
+  const { sql, params } = buildListDueOutbox(Date.now(), limit);
+  return getDb().getAllAsync<OutboxRow>(sql, params);
+};
+
+export const deleteActivityOutbox = async (ids: string[]): Promise<void> => {
+  if (ids.length === 0) return;
+  await ready();
+  const { sql, params } = buildDeleteOutbox(ids);
+  await getDb().runAsync(sql, params);
+};
+
+export const markActivityOutboxFailure = async (id: string): Promise<void> => {
+  await ready();
+  const row = await getDb().getFirstAsync<{ attempts: number }>(
+    'SELECT attempts FROM activity_outbox WHERE id = ?',
+    [id]
+  );
+  const attempts = row?.attempts ?? 0;
+  const { sql, params } = buildOutboxFailure(id, nextAttemptAt(attempts + 1), OUTBOX_MAX_ATTEMPTS);
+  await getDb().runAsync(sql, params);
 };

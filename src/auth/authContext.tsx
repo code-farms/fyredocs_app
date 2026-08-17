@@ -51,6 +51,8 @@ import {
   signup,
 } from '@/api/authClient';
 import { onUnauthorized } from '@/api/client';
+import { SERVER_EVENTS } from '@/lib/activity/events';
+import { trackActivity } from '@/lib/activity/track';
 
 type AuthContextValue = {
   isAuthenticated: boolean;
@@ -216,6 +218,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const handleLogin = useCallback(
     async (credentials: AuthCredentials) => {
       const response = await login(credentials);
+      // Recorded only on success and only after the cookie jar has the
+      // session — the outbox copy needs authenticated ingest. Failures are
+      // deliberately NOT tracked: a login error can echo the typed email.
+      trackActivity({ eventType: SERVER_EVENTS.authLogin }, { signedIn: true });
       if (response.user) {
         hydrateAuth(response.user, response.accessExpiresAt);
         return response.user;
@@ -229,6 +235,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const handleSignup = useCallback(
     async (credentials: AuthSignupCredentials) => {
       const response = await signup(credentials);
+      trackActivity({ eventType: SERVER_EVENTS.authSignup }, { signedIn: true });
       if (response.user) {
         hydrateAuth(response.user, response.accessExpiresAt);
         return response.user;
@@ -241,6 +248,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const handleLogout = useCallback(async () => {
     setIsLoading(true);
+    // Local row only: by the time a flush could run, the session cookies are
+    // gone, so the outbox copy would be attributed to a guest. signedIn=false
+    // keeps the event on-device where it still has an owner.
+    trackActivity({ eventType: SERVER_EVENTS.authLogout }, { signedIn: false });
     try {
       await logout();
     } finally {

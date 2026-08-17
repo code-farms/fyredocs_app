@@ -36,6 +36,8 @@ import { queryClient } from '@/lib/queryClient';
 import { AuthProvider, useAuth } from '@/auth/authContext';
 import { ActiveOrgProvider } from '@/context/ActiveOrgContext';
 import { PreferencesProvider } from '@/context/PreferencesContext';
+import { useActivitySession } from '@/hooks/useActivitySession';
+import { useActivitySync } from '@/hooks/useActivitySync';
 import { useAutoBackup } from '@/hooks/useAutoBackup';
 import { useCacheSweep } from '@/hooks/useCacheSweep';
 import { loadFlags, refreshRemoteFlags } from '@/lib/flags';
@@ -65,6 +67,10 @@ function RootNavigator() {
   useAutoBackup();
   // Secure-temp sweep on backgrounding (Phase 16); boot sweep is in initLibrary.
   useCacheSweep();
+  // Activity session boundaries (>30s backgrounded → new session id).
+  useActivitySession();
+  // Server-bound activity outbox flush (foreground-only, signed-in only).
+  useActivitySync();
 
   // Feature flags (Phase 10): hydrate the cache, then refresh from the
   // gateway — both fail-open, deferred a tick off the first render.
@@ -91,6 +97,7 @@ function RootNavigator() {
       <Stack.Screen name="tool/[toolId]" options={{ headerShown: true, title: '' }} />
       <Stack.Screen name="scanner" options={{ headerShown: false }} />
       <Stack.Screen name="notifications" options={{ headerShown: true, title: 'Notifications' }} />
+      <Stack.Screen name="activity" options={{ headerShown: true, title: 'Activity' }} />
       <Stack.Screen name="orgs/index" options={{ headerShown: true, title: 'Workspaces' }} />
       <Stack.Screen name="orgs/[id]" options={{ headerShown: true, title: 'Workspace' }} />
       <Stack.Screen name="exports" options={{ headerShown: true, title: 'Exports' }} />

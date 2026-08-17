@@ -148,6 +148,41 @@ export const MIGRATIONS: string[] = [
   DROP TABLE document_text;
   ALTER TABLE document_text_new RENAME TO document_text;
   `,
+  // v7 → v8: local activity trail + server outbox (activity tracking).
+  // activity_log powers the Activity screen and per-document timeline; it
+  // stores only event names, ids, and whitelisted metadata — never titles,
+  // paths, or extracted text (titles come from a JOIN at render time, so a
+  // renamed document renames its history and a hidden one can be excluded).
+  // doc_id has NO foreign key on purpose: a CASCADE would silently erase
+  // history mid-delete-transaction, while the explicit purgeActivityForDoc
+  // in the delete path keeps the privacy decision visible in code; any row
+  // orphaned between the two renders as "Deleted document", not an error.
+  // activity_outbox queues the server-bound subset; id doubles as the
+  // clientEventId idempotency key, payload is the ready-to-send JSON event.
+  `
+  CREATE TABLE activity_log (
+    id          TEXT PRIMARY KEY,
+    event_type  TEXT NOT NULL,
+    doc_id      TEXT,
+    entity_type TEXT,
+    entity_id   TEXT,
+    status      TEXT NOT NULL DEFAULT 'success',
+    metadata    TEXT,
+    session_id  TEXT,
+    occurred_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_activity_doc  ON activity_log(doc_id, occurred_at DESC);
+  CREATE INDEX idx_activity_time ON activity_log(occurred_at DESC);
+  CREATE TABLE activity_outbox (
+    id              TEXT PRIMARY KEY,
+    payload         TEXT NOT NULL,
+    status          TEXT NOT NULL DEFAULT 'PENDING',
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at INTEGER,
+    created_at      INTEGER NOT NULL
+  );
+  CREATE INDEX idx_outbox_pending ON activity_outbox(status, next_attempt_at);
+  `,
 ];
 
 export const LATEST_VERSION = MIGRATIONS.length;

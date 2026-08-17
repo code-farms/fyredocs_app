@@ -1,6 +1,8 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 
+import { recordActivity } from '@/lib/library/store';
+
 /**
  * Downloads a result file into the cache and returns its URI. The download
  * endpoint returns a 302 to a presigned MinIO URL; `downloadAsync` follows
@@ -23,6 +25,7 @@ export const downloadAndShare = async (url: string, fileName: string): Promise<v
   const uri = await downloadToCache(url, fileName);
   if (await Sharing.isAvailableAsync()) {
     await Sharing.shareAsync(uri);
+    void recordActivity({ eventType: 'share.os_shared' });
   }
 };
 
@@ -30,5 +33,6 @@ export const downloadAndShare = async (url: string, fileName: string): Promise<v
 export const shareLocalFile = async (uri: string): Promise<void> => {
   if (await Sharing.isAvailableAsync()) {
     await Sharing.shareAsync(uri);
+    void recordActivity({ eventType: 'share.os_shared' });
   }
 };

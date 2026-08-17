@@ -8,7 +8,7 @@
 import { sweepCacheDir } from '@/lib/cachePurge';
 
 import { ready } from './db';
-import { purgeExpiredTrash, sweepOrphanFiles } from './store';
+import { pruneActivity, purgeExpiredTrash, sweepOrphanFiles } from './store';
 
 const TRASH_RETENTION_DAYS = 30;
 
@@ -26,6 +26,7 @@ export const initLibrary = (): void => {
     setTimeout(() => {
       void sweepOrphanFiles().catch(() => {});
       void sweepCacheDir('boot').catch(() => {});
+      void pruneActivity().catch(() => {});
     }, 10_000);
   })();
 };
