@@ -38,7 +38,7 @@ export const PageOcrButton = ({
       const outcome = await ocr.run(doc.data, pageIndex, pageCount);
       const n = pageIndex + 1;
       if (outcome === 'unsupported') toast.info('This PDF can’t be read page by page — use Extract text in the Text tab.');
-      else if (outcome === 'empty') toast.info(`No text found on page ${n}.`);
+      else if (outcome === 'empty') toast.info(`No text found on page ${n}. If it's handwritten, try Transcribe with AI in the Text tab.`);
       else {
         toast.success(`Page ${n} text ready — search and read aloud include it.`);
         onDone?.();

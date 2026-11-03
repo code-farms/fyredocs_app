@@ -41,6 +41,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Text } from '@/components/ui/Typography';
 import { ProgressBar } from '@/components/ProgressBar';
+import { TranscribeAction } from '@/components/ai/TranscribeAction';
 
 /**
  * The "Text" tab on the local document detail (Phase 5): extracted OCR text
@@ -433,8 +434,8 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
           subtitle={
             canExtract
               ? isPdf && textLayerAvailable()
-                ? "Extract the text to read, search, copy, and export it. PDFs with a real text layer extract instantly on-device; scans run text recognition (OCR, English only for now)."
-                : 'Run text recognition (OCR) to read, search, copy, and export the text in this document. English only for now.'
+                ? 'Extract the text to read, search, copy, and export it. PDFs with a real text layer extract instantly on-device; scans run text recognition (OCR) in English, Hindi, or both — set in Settings.'
+                : 'Run text recognition (OCR) to read, search, copy, and export the text in this document — English, Hindi, or both, set in Settings.'
               : `Text extraction isn't available for .${doc.fileType} files.`
           }
           action={
@@ -448,6 +449,9 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
             ) : undefined
           }
         />
+        <View className="items-center">
+          <TranscribeAction doc={doc} />
+        </View>
       </Card>
     );
   }
@@ -537,6 +541,8 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
           Copy becomes available after the next app update.
         </Text>
       ) : null}
+      {/* OCR often returns junk on handwriting — the AI alternative. */}
+      {text.data.source === 'ocr' ? <TranscribeAction doc={doc} compact /> : null}
 
       <ActionSheet
         visible={exportOpen}

@@ -28,13 +28,17 @@ export class ExtractionError extends Error {
   }
 }
 
-/** First page as an AI image, or null when this document can't provide one. */
-const firstPageImage = async (doc: Pick<LocalDocument, 'fileType' | 'filePath'>): Promise<string | null> => {
+/** A page as a downscaled AI image, or null when this document can't provide
+ *  one (no raster module, unreadable page). Image documents have one page. */
+export const pageImageForAi = async (
+  doc: Pick<LocalDocument, 'fileType' | 'filePath'>,
+  pageIndex = 0,
+): Promise<string | null> => {
   try {
     const uri = toAbsoluteUri(doc.filePath);
-    if (IMAGE_TYPES.has(doc.fileType)) return await imageDataUrlForAi(uri);
+    if (IMAGE_TYPES.has(doc.fileType)) return pageIndex === 0 ? await imageDataUrlForAi(uri) : null;
     if (doc.fileType === 'pdf' && pdfRasterAvailable) {
-      const page = await renderPdfPage(uri, 0, AI_IMAGE_MAX_EDGE);
+      const page = await renderPdfPage(uri, pageIndex, AI_IMAGE_MAX_EDGE);
       try {
         return await imageDataUrlForAi(page.uri, page.width, page.height);
       } finally {
@@ -69,7 +73,7 @@ export const loadExtraction = async (docId: string): Promise<{ extraction: Extra
 
 /** Extract and store for a library document. */
 export const extractDocument = async (doc: LocalDocument): Promise<Extraction> => {
-  const [text, image] = await Promise.all([getDocumentText(doc.id), firstPageImage(doc)]);
+  const [text, image] = await Promise.all([getDocumentText(doc.id), pageImageForAi(doc, 0)]);
   const result = await requestExtraction(text?.content ?? null, image ? [image] : []);
   await saveExtraction(doc.id, result);
   return result;

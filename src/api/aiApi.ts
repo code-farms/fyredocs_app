@@ -22,3 +22,11 @@ export const postExtract = async (body: { pages: { index: number; text: string }
   const res = await apiJson<{ data: unknown }>('/api/ai/extract', { method: 'POST', body: JSON.stringify(body) });
   return res.data;
 };
+
+/** POST /api/ai/transcribe — handwriting OCR: 1–2 page images → one verbatim
+ *  text per image. Needs a vision model server-side (503 otherwise). */
+export const postTranscribe = async (body: { images: string[]; language?: string }): Promise<string[]> => {
+  const res = await apiJson<{ data: { pages?: unknown } }>('/api/ai/transcribe', { method: 'POST', body: JSON.stringify(body) });
+  const pages = res.data?.pages;
+  return Array.isArray(pages) ? pages.map((p) => (typeof p === 'string' ? p : '')) : [];
+};
