@@ -1,4 +1,5 @@
 import { buildApiUrl } from '@/config/env';
+import { createSseParser } from '@/lib/sse';
 
 /**
  * Central HTTP client. Ported from the web app's src/lib/apiClient.ts.
@@ -29,10 +30,15 @@ type ApiRequestOptions = RequestInit & { skipRefresh?: boolean };
 
 export class ApiHttpError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  /** The envelope's `error.code` when the backend sent one — the key
+   *  `humanizeJobFailure` resolves (AI_QUOTA_EXCEEDED, AUTH_UNAUTHORIZED…).
+   *  Before Phase 23 it was dropped here, so codes never reached the table. */
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.name = 'ApiHttpError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -63,21 +69,37 @@ const mergeHeaders = (source?: HeadersInit, overrides?: HeadersInit) => {
   return headers;
 };
 
-const parseErrorMessage = async (response: Response): Promise<string> => {
+/** Envelope body → message + code. Pure — exported for tests. */
+export const errorFromEnvelope = (
+  data: unknown,
+  fallback: string,
+): { message: string; code?: string } => {
+  const d = data as { error?: unknown; message?: unknown } | null;
+  const err = d?.error as { details?: unknown; message?: unknown; code?: unknown } | string | undefined;
+  let message = fallback;
+  if (err && typeof err === 'object' && typeof err.details === 'string' && err.details) message = err.details;
+  else if (err && typeof err === 'object' && typeof err.message === 'string' && err.message) message = err.message;
+  else if (typeof err === 'string' && err) message = err;
+  else if (typeof d?.message === 'string' && d.message) message = d.message;
+  const code = err && typeof err === 'object' && typeof err.code === 'string' && err.code ? err.code : undefined;
+  return { message, code };
+};
+
+const parseError = async (response: Response): Promise<{ message: string; code?: string }> => {
   const contentType = response.headers.get('content-type') ?? '';
-  let message = response.statusText || `Request failed with ${response.status}`;
+  const fallback = response.statusText || `Request failed with ${response.status}`;
 
   if (contentType.includes('application/json')) {
     const data = await response.json().catch(() => null);
-    if (data?.error?.details) message = data.error.details;
-    else if (data?.error?.message) message = data.error.message;
-    else if (data?.error && typeof data.error === 'string') message = data.error;
-    else if (data?.message) message = data.message;
-  } else {
-    const text = await response.text().catch(() => '');
-    if (text) message = text;
+    return errorFromEnvelope(data, fallback);
   }
-  return message;
+  const text = await response.text().catch(() => '');
+  return { message: text || fallback };
+};
+
+const httpError = async (response: Response): Promise<ApiHttpError> => {
+  const { message, code } = await parseError(response);
+  return new ApiHttpError(message, response.status, code);
 };
 
 // Shared refresh lock — dedupes concurrent refresh calls.
@@ -92,6 +114,16 @@ const attemptRefresh = async (): Promise<boolean> => {
   }
 };
 
+/** Dedupes concurrent refreshes — shared by apiRequest and apiStream. */
+const refreshOnce = (): Promise<boolean> => {
+  if (!refreshPromise) {
+    refreshPromise = attemptRefresh().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
+};
+
 export const apiRequest = async <T>(path: string, options: ApiRequestOptions = {}): Promise<T> => {
   const { skipRefresh, ...fetchOptions } = options;
   const headers = new Headers(fetchOptions.headers);
@@ -99,26 +131,21 @@ export const apiRequest = async <T>(path: string, options: ApiRequestOptions = {
   const response = await fetch(buildApiUrl(path), { ...fetchOptions, headers });
 
   if (response.status === 401 && !skipRefresh) {
-    if (!refreshPromise) {
-      refreshPromise = attemptRefresh().finally(() => {
-        refreshPromise = null;
-      });
-    }
-    const refreshed = await refreshPromise;
+    const refreshed = await refreshOnce();
     if (refreshed) {
       return apiRequest<T>(path, { ...options, skipRefresh: true });
     }
     emitUnauthorized();
-    throw new ApiHttpError(await parseErrorMessage(response), response.status);
+    throw await httpError(response);
   }
 
   if (response.status === 403 && !skipRefresh) {
     emitUnauthorized();
-    throw new ApiHttpError(await parseErrorMessage(response), response.status);
+    throw await httpError(response);
   }
 
   if (!response.ok) {
-    throw new ApiHttpError(await parseErrorMessage(response), response.status);
+    throw await httpError(response);
   }
 
   if (response.status === 204) return undefined as T;
@@ -134,4 +161,63 @@ export const apiJson = async <T>(path: string, options: ApiRequestOptions = {}):
   const headers = mergeHeaders(options.headers);
   if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   return apiRequest<T>(path, { ...options, headers });
+};
+
+/**
+ * POST a JSON body and consume a Server-Sent Events response (Phase 23's AI
+ * ops). React Native's global fetch buffers the whole body, so this uses
+ * `expo/fetch`, whose `body` is a real ReadableStream and which sends the
+ * native cookie jar (`credentials: 'include'` is its default). Required
+ * lazily so jest and non-streaming callers never load the native module.
+ *
+ * Each `data:` frame is JSON-parsed and handed to `onEvent`. A non-SSE 2xx
+ * (a proxy that buffered, or the server's JSON fallback) is delivered as one
+ * event. Auth semantics match apiRequest: one shared refresh on 401, then
+ * sign-out.
+ */
+export const apiStream = async (
+  path: string,
+  body: unknown,
+  onEvent: (event: unknown) => void,
+  signal?: AbortSignal,
+  skipRefresh = false,
+): Promise<void> => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { fetch: streamFetch } = require('expo/fetch') as { fetch: typeof fetch };
+  const response = await streamFetch(buildApiUrl(path), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+    body: JSON.stringify(body),
+    signal,
+  });
+
+  if (response.status === 401 && !skipRefresh) {
+    if (await refreshOnce()) return apiStream(path, body, onEvent, signal, true);
+    emitUnauthorized();
+    throw await httpError(response);
+  }
+  if (!response.ok) throw await httpError(response);
+
+  const contentType = response.headers.get('content-type') ?? '';
+  if (!contentType.includes('text/event-stream') || !response.body) {
+    onEvent(await response.json());
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const parser = createSseParser((data) => {
+    try {
+      onEvent(JSON.parse(data));
+    } catch {
+      // a malformed frame is dropped, never fatal to the stream
+    }
+  });
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parser.push(decoder.decode(value, { stream: true }));
+  }
+  parser.push(decoder.decode());
+  parser.end();
 };

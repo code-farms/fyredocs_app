@@ -47,6 +47,11 @@ export interface FeatureFlags {
    *  (Activity screen, per-document timeline). Existing rows stay until
    *  retention prunes them — the flag stops the pen, not the archive. */
   activityTracking: boolean;
+  /** Kill switch for the Phase 23 AI reading assistant (summarize, ask,
+   *  explain, notes, flashcards, translate, rewrite). Gated on
+   *  `aiAvailable()` AND this flag — the server-side model provider is the
+   *  thing most likely to need an emergency off. */
+  aiReading: boolean;
 }
 
 export const DEFAULT_FLAGS: FeatureFlags = {
@@ -58,6 +63,7 @@ export const DEFAULT_FLAGS: FeatureFlags = {
   onDevicePdfWriter: true,
   pdfTextOracle: true,
   activityTracking: true,
+  aiReading: true,
 };
 
 export type FlagName = keyof FeatureFlags;
