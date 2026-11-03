@@ -275,6 +275,12 @@ export const duplicateDocument = async (id: string): Promise<LocalDocument | nul
      SELECT ?, page, data, ? FROM document_annotations WHERE doc_id = ?`,
     [copyId, now, id]
   );
+  // So does the AI extraction — the copy has the same content.
+  await getDb().runAsync(
+    `INSERT INTO document_extractions (doc_id, doc_type, data, extracted_at)
+     SELECT ?, doc_type, data, extracted_at FROM document_extractions WHERE doc_id = ?`,
+    [copyId, id]
+  );
   void recordActivity({ eventType: 'document.duplicated', docId: copyId });
   return getDocument(copyId);
 };
@@ -801,4 +807,52 @@ export const markActivityOutboxFailure = async (id: string): Promise<void> => {
   const attempts = row?.attempts ?? 0;
   const { sql, params } = buildOutboxFailure(id, nextAttemptAt(attempts + 1), OUTBOX_MAX_ATTEMPTS);
   await getDb().runAsync(sql, params);
+};
+
+// ── AI extractions (Phase 23 §3) ────────────────────────────────────────────
+// Blob-level like annotations: the typed codec lives in src/lib/ai/extraction.ts.
+// Writes never bump documents.updated_at — derived data must not re-dirty
+// backup or churn the date sort.
+
+export const getExtractionRow = async (
+  docId: string
+): Promise<{ docType: string; data: string; extractedAt: number } | null> => {
+  await ready();
+  const row = await getDb().getFirstAsync<{ doc_type: string; data: string; extracted_at: number }>(
+    'SELECT doc_type, data, extracted_at FROM document_extractions WHERE doc_id = ?',
+    [docId]
+  );
+  return row ? { docType: row.doc_type, data: row.data, extractedAt: row.extracted_at } : null;
+};
+
+export const upsertExtractionRow = async (docId: string, docType: string, data: string): Promise<void> => {
+  await ready();
+  await getDb().runAsync(
+    `INSERT INTO document_extractions (doc_id, doc_type, data, extracted_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(doc_id) DO UPDATE SET doc_type = excluded.doc_type, data = excluded.data,
+       extracted_at = excluded.extracted_at`,
+    [docId, docType, data, Date.now()]
+  );
+};
+
+export const deleteExtractionRow = async (docId: string): Promise<void> => {
+  await ready();
+  await getDb().runAsync('DELETE FROM document_extractions WHERE doc_id = ?', [docId]);
+};
+
+/** Extractions of one doc type for live (non-trashed) documents, newest
+ *  first — the expense export's input. */
+export const listExtractionRowsByType = async (
+  docType: string
+): Promise<{ docId: string; name: string; data: string; extractedAt: number }[]> => {
+  await ready();
+  const rows = await getDb().getAllAsync<{ doc_id: string; name: string; data: string; extracted_at: number }>(
+    `SELECT e.doc_id, d.name, e.data, e.extracted_at
+       FROM document_extractions e JOIN documents d ON d.id = e.doc_id
+      WHERE e.doc_type = ? AND d.trashed_at IS NULL
+      ORDER BY e.extracted_at DESC`,
+    [docType]
+  );
+  return rows.map((r) => ({ docId: r.doc_id, name: r.name, data: r.data, extractedAt: r.extracted_at }));
 };

@@ -61,6 +61,7 @@ import { composeEmail, mailAvailable } from '@/lib/mailer';
 import { printAvailable, printFile } from '@/lib/printing';
 import { ActionSheet } from '@/components/ui/ActionSheet';
 import { AiPanel } from '@/components/ai/AiPanel';
+import { DetailsCard } from '@/components/ai/DetailsCard';
 import { FlashcardDeckLink } from '@/components/ai/FlashcardDeckLink';
 import { DocumentTextPanel } from '@/components/library/DocumentTextPanel';
 import { DocumentTimeline } from '@/components/library/DocumentTimeline';
@@ -396,6 +397,7 @@ export const DocumentDetail = ({
             </View>
           ) : null}
           <FlashcardDeckLink doc={document} />
+          <DetailsCard doc={document} />
           {document.fileType === 'pdf' || ['jpg', 'jpeg', 'png', 'webp'].includes(document.fileType) ? (
             <View className="mt-3">
               <Button

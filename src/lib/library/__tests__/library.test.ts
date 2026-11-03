@@ -298,6 +298,13 @@ describe('schema', () => {
     expect(MIGRATIONS[3]).toContain('ALTER TABLE documents ADD COLUMN synced_at INTEGER');
   });
 
+  it('migration 9 adds AI extractions, cascading and type-indexed', () => {
+    const ddl = MIGRATIONS[8];
+    expect(ddl).toContain('CREATE TABLE document_extractions');
+    expect(ddl).toContain('doc_id       TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE');
+    expect(ddl).toContain('idx_extractions_type ON document_extractions(doc_type)');
+  });
+
   it('migration 6 adds annotation drafts', () => {
     const ddl = MIGRATIONS[5];
     expect(ddl).toContain('CREATE TABLE document_annotations');

@@ -61,3 +61,25 @@ export const normalizeImageForEmbed = async (
   }
   return { bytes: await renderTo(uri, SaveFormat.JPEG, jpegQualityForTier(tier)), format: 'jpg' };
 };
+
+/** Longest edge for AI page images (Phase 23 §3): legible for extraction,
+ *  and small enough that two fit ai-service's 1.5 MB-per-image cap. */
+export const AI_IMAGE_MAX_EDGE = 1600;
+const AI_IMAGE_QUALITY = 0.7;
+
+/** Any local image → a downscaled JPEG data URL for /api/ai/extract.
+ *  Never upscales: unknown dimensions are read from a first render (the
+ *  render also bakes EXIF orientation, so its size is the real one). */
+export const imageDataUrlForAi = async (uri: string, width?: number, height?: number): Promise<string> => {
+  let ref = await ImageManipulator.manipulate(uri).renderAsync();
+  const w = width ?? ref.width;
+  const h = height ?? ref.height;
+  if (Math.max(w, h) > AI_IMAGE_MAX_EDGE) {
+    ref = await ImageManipulator.manipulate(ref)
+      .resize(w >= h ? { width: AI_IMAGE_MAX_EDGE } : { height: AI_IMAGE_MAX_EDGE })
+      .renderAsync();
+  }
+  const saved = await ref.saveAsync({ format: SaveFormat.JPEG, compress: AI_IMAGE_QUALITY, base64: true });
+  if (!saved.base64) throw new Error('image encode failed');
+  return `data:image/jpeg;base64,${saved.base64}`;
+};

@@ -183,6 +183,23 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_outbox_pending ON activity_outbox(status, next_attempt_at);
   `,
+  // v8 → v9: AI document understanding (Phase 23 §3). One extraction per
+  // document — doc type, suggested title, typed fields, tables — as a
+  // versioned JSON blob (codec in src/lib/ai/extraction.ts; the library
+  // layer stays blob-level, the document_annotations precedent). doc_type is
+  // a real column so "every receipt" (expense export) is an indexed query,
+  // not a scan of blobs. CASCADE covers purge. Values can be PII (ID
+  // numbers): they live only here, on the device — never synced, never
+  // sent to analytics.
+  `
+  CREATE TABLE document_extractions (
+    doc_id       TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    doc_type     TEXT NOT NULL,
+    data         TEXT NOT NULL,
+    extracted_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_extractions_type ON document_extractions(doc_type);
+  `,
 ];
 
 export const LATEST_VERSION = MIGRATIONS.length;

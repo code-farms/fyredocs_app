@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, Switch, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -8,6 +8,7 @@ import {
   LayoutGrid,
   Crop,
   Plus,
+  Sparkles,
   Trash2,
   Wand2,
 } from 'lucide-react-native';
@@ -16,6 +17,10 @@ import { ScanPage, useScanSession } from '@/context/ScanSessionContext';
 import { ScanToPdfOptions } from '@/types';
 import { useAuth } from '@/auth/authContext';
 import { useActiveOrg } from '@/context/ActiveOrgContext';
+import { aiAvailable } from '@/lib/ai/provider';
+import { extractScan, saveExtraction } from '@/lib/ai/extractRun';
+import type { Extraction } from '@/lib/ai/extraction';
+import { isFlagEnabled } from '@/lib/flags';
 import { linkServerDocument, saveScanToLibrary } from '@/lib/library/importers';
 import { setDocumentText } from '@/lib/library/store';
 import { getPreferences } from '@/lib/preferences';
@@ -56,8 +61,30 @@ export default function ReviewScreen() {
   const [downloading, setDownloading] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  // AI understanding of the finished scan (Phase 23 §3): started the moment
+  // the PDF exists, so a suggested name is usually ready by the time the
+  // user reaches Save. Best-effort — a failure only means no suggestion and
+  // no Details card; it never blocks or delays saving.
+  const [suggestion, setSuggestion] = useState<Extraction | null>(null);
+  const extractionRef = useRef<Promise<Extraction | null> | null>(null);
+
   const job = useJob({
-    onComplete: () => setPhase('complete'),
+    onComplete: (finished) => {
+      setPhase('complete');
+      if (isAuthenticated && aiAvailable() && isFlagEnabled('aiReading')) {
+        const first = pages[0];
+        const promise = extractScan(
+          finished.result?.extractedText,
+          // Dimensions are read from the render: the enhanced bake may not
+          // share the capture's recorded size.
+          first ? { uri: first.enhancedUri ?? first.uri } : undefined,
+        ).catch(() => null);
+        extractionRef.current = promise;
+        void promise.then((r) => {
+          if (r && extractionRef.current === promise) setSuggestion(r);
+        });
+      }
+    },
     onError: (msg) => {
       setPhase('review');
       Alert.alert('Scan failed', msg);
@@ -178,6 +205,20 @@ export default function ReviewScreen() {
     const orgId = activeOrgId ?? undefined;
     try {
       const doc = await saveScanToLibrary(result, docName, { jobId: currentJob.id, orgId });
+      // Store the extraction against the saved document, even if it is
+      // still in flight — the write lands after navigation, and the Details
+      // card picks it up via the library query.
+      const pendingExtraction = extractionRef.current;
+      extractionRef.current = null;
+      if (pendingExtraction) {
+        void pendingExtraction
+          .then(async (r) => {
+            if (!r) return;
+            await saveExtraction(doc.id, r);
+            void queryClient.invalidateQueries({ queryKey: ['library', 'extraction', doc.id] });
+          })
+          .catch(() => {});
+      }
       if (result.extractedText) {
         // OCR sidecar → local text store (powers the Text tab + FTS search).
         // Non-fatal: a failure here just means "Extract text" runs again later.
@@ -439,6 +480,21 @@ export default function ReviewScreen() {
               {job.job.result.fileName}
               {job.job.result.fileSize ? ` · ${formatBytes(job.job.result.fileSize)}` : ''}
             </Text>
+            <Text variant="body-sm" className="mt-4 text-center">
+              Name: <Text variant="body-sm" className="font-semibold">{docName}</Text>
+            </Text>
+            {suggestion?.title && suggestion.title !== docName ? (
+              <View className="mt-2">
+                <Button
+                  title={`Use “${suggestion.title}”`}
+                  size="sm"
+                  variant="ghost"
+                  icon={<Sparkles size={14} color={colors.primary} />}
+                  onPress={() => setDocName(suggestion.title)}
+                  accessibilityHint="Uses the AI-suggested document name"
+                />
+              </View>
+            ) : null}
             <View className="mt-6 w-full gap-3">
               <Button
                 title={saving ? 'Saving…' : isAuthenticated ? 'Save to library' : 'Save on this device'}
