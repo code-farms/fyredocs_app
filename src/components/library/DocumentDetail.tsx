@@ -65,6 +65,7 @@ import { DetailsCard } from '@/components/ai/DetailsCard';
 import { FlashcardDeckLink } from '@/components/ai/FlashcardDeckLink';
 import { DocumentTextPanel } from '@/components/library/DocumentTextPanel';
 import { DocumentTimeline } from '@/components/library/DocumentTimeline';
+import { DuplicateNotice } from '@/components/library/DuplicateNotice';
 import { PdfPreview } from '@/components/library/PdfPreview';
 import { DocumentTools } from '@/components/library/DocumentTools';
 import { FolderPickerSheet } from '@/components/library/FolderPickerSheet';
@@ -372,6 +373,7 @@ export const DocumentDetail = ({
       </View>
       {view === 'preview' ? (
         <>
+          <DuplicateNotice docId={document.id} />
           {/* Real render when the on-device raster exists (Phase 9);
               placeholder tile otherwise — PdfPreview degrades internally.
               Tapping the preview opens the reader (Phase 11). */}

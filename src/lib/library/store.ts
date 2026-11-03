@@ -14,8 +14,10 @@ import {
   copyWithinLibrary,
   deleteLibraryFile,
   docRelPath,
+  fileMd5,
   sweepOrphans,
 } from './files';
+import { isNearDuplicate, simhash } from '@/lib/dedupe/simhash';
 import { duplicateName, newId } from './ids';
 import { getPreferences } from '@/lib/preferences';
 import {
@@ -133,6 +135,10 @@ export const createDocument = async (input: CreateLocalDocumentInput): Promise<L
       now,
     ]
   );
+  // Exact-duplicate key, hashed natively from the bytes that just landed.
+  // Best-effort: NULL is filled later by the deferred backfill.
+  const md5 = fileMd5(input.filePath);
+  if (md5) await getDb().runAsync('UPDATE documents SET content_md5 = ? WHERE id = ?', [md5, input.id]);
   void recordActivity({
     eventType: 'document.imported',
     docId: input.id,
@@ -238,8 +244,8 @@ export const duplicateDocument = async (id: string): Promise<LocalDocument | nul
 
   const now = Date.now();
   await getDb().runAsync(
-    `INSERT INTO documents (id, name, file_type, mime_type, file_size, file_path, org_id, source, folder_id, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO documents (id, name, file_type, mime_type, file_size, file_path, org_id, source, folder_id, created_at, updated_at, content_md5)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT content_md5 FROM documents WHERE id = ?))`,
     [
       copyId,
       duplicateName(source.name, siblings.map((s) => s.name)),
@@ -252,6 +258,7 @@ export const duplicateDocument = async (id: string): Promise<LocalDocument | nul
       source.folderId,
       now,
       now,
+      id,
     ]
   );
   await getDb().runAsync(
@@ -364,12 +371,14 @@ export const setDocumentText = async (
   await ready();
   await getDb().withExclusiveTransactionAsync(async (tx) => {
     await tx.runAsync(
-      `INSERT INTO document_text (doc_id, content, source, language, updated_at)
-       VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO document_text (doc_id, content, source, language, updated_at, simhash)
+       VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(doc_id) DO UPDATE SET content = excluded.content,
          source = excluded.source, language = excluded.language,
-         updated_at = excluded.updated_at`,
-      [docId, content, source, language ?? null, Date.now()]
+         updated_at = excluded.updated_at, simhash = excluded.simhash`,
+      // '' = "too short to fingerprint" (NULL would mean "not computed" and be
+      // re-selected by the backfill on every boot).
+      [docId, content, source, language ?? null, Date.now(), simhash(content) ?? '']
     );
     await tx.runAsync('DELETE FROM document_text_fts WHERE doc_id = ?', [docId]);
     await tx.runAsync('INSERT INTO document_text_fts (doc_id, content) VALUES (?, ?)', [
@@ -855,4 +864,76 @@ export const listExtractionRowsByType = async (
     [docType]
   );
   return rows.map((r) => ({ docId: r.doc_id, name: r.name, data: r.data, extractedAt: r.extracted_at }));
+};
+
+// ── Duplicate detection (Phase 23 §3, no AI) ────────────────────────────────
+
+export interface DuplicateMatches {
+  /** Byte-identical files (same MD5). */
+  exact: LocalDocument[];
+  /** Different bytes, near-identical text (SimHash) — usually a re-scan. */
+  near: LocalDocument[];
+}
+
+/** Live (non-trashed) documents duplicating `docId`. Near matches exclude
+ *  exact ones. The SimHash comparison runs in JS over the fingerprints only
+ *  (16-char strings), which stays cheap for libraries of thousands. */
+export const findDuplicates = async (docId: string): Promise<DuplicateMatches> => {
+  await ready();
+  const db = getDb();
+  const self = await db.getFirstAsync<{ content_md5: string | null; simhash: string | null }>(
+    `SELECT d.content_md5, t.simhash FROM documents d LEFT JOIN document_text t ON t.doc_id = d.id WHERE d.id = ?`,
+    [docId]
+  );
+  if (!self) return { exact: [], near: [] };
+  const exact = self.content_md5
+    ? await db.getAllAsync<DocumentRow>(
+        'SELECT * FROM documents WHERE content_md5 = ? AND id != ? AND trashed_at IS NULL ORDER BY created_at',
+        [self.content_md5, docId]
+      )
+    : [];
+  const exactIds = new Set(exact.map((r) => r.id));
+  let near: DocumentRow[] = [];
+  if (self.simhash) {
+    const candidates = await db.getAllAsync<{ doc_id: string; simhash: string }>(
+      `SELECT t.doc_id, t.simhash FROM document_text t JOIN documents d ON d.id = t.doc_id
+        WHERE t.simhash IS NOT NULL AND t.doc_id != ? AND d.trashed_at IS NULL`,
+      [docId]
+    );
+    const ids = candidates.filter((c) => !exactIds.has(c.doc_id) && isNearDuplicate(self.simhash, c.simhash)).map((c) => c.doc_id);
+    if (ids.length > 0) {
+      near = await db.getAllAsync<DocumentRow>(
+        `SELECT * FROM documents WHERE id IN (${ids.map(() => '?').join(',')}) ORDER BY created_at`,
+        ids
+      );
+    }
+  }
+  return { exact: exact.map(rowToDocument), near: near.map(rowToDocument) };
+};
+
+/** Fills content_md5 / simhash for rows that predate migration 10, a batch
+ *  at a time (native MD5 of a big file is a few ms each; batching keeps the
+ *  deferred boot pass from stalling the JS thread). Returns rows updated. */
+export const backfillDuplicateKeys = async (batch = 25): Promise<number> => {
+  await ready();
+  const db = getDb();
+  const docs = await db.getAllAsync<{ id: string; file_path: string }>(
+    'SELECT id, file_path FROM documents WHERE content_md5 IS NULL AND trashed_at IS NULL LIMIT ?',
+    [batch]
+  );
+  let n = 0;
+  for (const d of docs) {
+    // '' marks "tried, unreadable" so a missing file isn't re-hashed forever.
+    await db.runAsync('UPDATE documents SET content_md5 = ? WHERE id = ?', [fileMd5(d.file_path) ?? '', d.id]);
+    n++;
+  }
+  const texts = await db.getAllAsync<{ doc_id: string; content: string }>(
+    'SELECT doc_id, content FROM document_text WHERE simhash IS NULL LIMIT ?',
+    [batch]
+  );
+  for (const t of texts) {
+    await db.runAsync('UPDATE document_text SET simhash = ? WHERE doc_id = ?', [simhash(t.content) ?? '', t.doc_id]);
+    n++;
+  }
+  return n;
 };

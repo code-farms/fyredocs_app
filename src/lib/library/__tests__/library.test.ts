@@ -298,6 +298,13 @@ describe('schema', () => {
     expect(MIGRATIONS[3]).toContain('ALTER TABLE documents ADD COLUMN synced_at INTEGER');
   });
 
+  it('migration 10 adds duplicate-detection keys, md5 indexed', () => {
+    const ddl = MIGRATIONS[9];
+    expect(ddl).toContain('ALTER TABLE documents ADD COLUMN content_md5 TEXT');
+    expect(ddl).toContain('CREATE INDEX idx_documents_md5 ON documents(content_md5)');
+    expect(ddl).toContain('ALTER TABLE document_text ADD COLUMN simhash TEXT');
+  });
+
   it('migration 9 adds AI extractions, cascading and type-indexed', () => {
     const ddl = MIGRATIONS[8];
     expect(ddl).toContain('CREATE TABLE document_extractions');

@@ -52,6 +52,16 @@ export const writeTextFile = (relPath: string, text: string): number => {
   return dest.size ?? 0;
 };
 
+/** Native MD5 of a library file (Phase 23 duplicate detection) — hashed
+ *  in native code, never read into JS. Null when unreadable/missing. */
+export const fileMd5 = (relPath: string): string | null => {
+  try {
+    return fileFor(relPath).md5;
+  } catch {
+    return null;
+  }
+};
+
 /** Reads a UTF-8 text file from the library tree (saved notes and
  *  flashcard decks, Phase 23). */
 export const readTextFile = (relPath: string): Promise<string> => fileFor(relPath).text();

@@ -30,6 +30,8 @@ describe('csv', () => {
   it('makes filename-safe stems', () => {
     expect(safeFileStem('Big Bazaar / March*2026')).toBe('Big-Bazaar-March-2026');
     expect(safeFileStem('///')).toBe('export');
+    // Combining marks are part of the word (Devanagari vowel signs).
+    expect(safeFileStem('नमस्ते रसीद')).toBe('नमस्ते-रसीद');
   });
 });
 

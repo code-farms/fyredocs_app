@@ -200,6 +200,16 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX idx_extractions_type ON document_extractions(doc_type);
   `,
+  // v9 → v10: duplicate detection (Phase 23 §3, no AI). content_md5 is the
+  // file's native MD5 — exact duplicates; NULL until computed (a deferred
+  // backfill fills existing rows). document_text.simhash is a 64-bit
+  // fingerprint of the text — near duplicates (re-scans never share bytes,
+  // but their words match); NULL when the text is too short to fingerprint.
+  `
+  ALTER TABLE documents ADD COLUMN content_md5 TEXT;
+  CREATE INDEX idx_documents_md5 ON documents(content_md5);
+  ALTER TABLE document_text ADD COLUMN simhash TEXT;
+  `,
 ];
 
 export const LATEST_VERSION = MIGRATIONS.length;

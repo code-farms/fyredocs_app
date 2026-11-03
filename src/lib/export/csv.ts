@@ -26,7 +26,7 @@ export const toCsv = (rows: (string | number | null | undefined)[][]): string =>
 /** A filename-safe stem: no path or shell-hostile characters. */
 export const safeFileStem = (name: string, fallback = 'export'): string =>
   name
-    .replace(/[^\p{L}\p{N} ._-]+/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N} ._-]+/gu, ' ')
     .trim()
     .replace(/\s+/g, '-')
     .slice(0, 60) || fallback;
