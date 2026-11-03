@@ -292,15 +292,13 @@ export default function SettingsScreen() {
         <Card className="py-0">
           <PickerBlock
             label="Text recognition language"
-            caption="Used by scanner OCR. The OCR tool itself is English-only for now."
+            caption="Used by the scanner and the OCR tool. Pick English + हिन्दी for pages that mix both."
             value={prefs.ocrLanguage}
             onChange={(v) => setPref('ocrLanguage', v)}
             options={[
               { label: 'English', value: 'eng' },
-              { label: 'Deutsch', value: 'deu' },
-              { label: 'Français', value: 'fra' },
-              { label: 'Español', value: 'spa' },
               { label: 'हिन्दी', value: 'hin' },
+              { label: 'English + हिन्दी', value: 'eng+hin' },
             ]}
             last
           />

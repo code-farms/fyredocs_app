@@ -22,8 +22,7 @@ export const resolveDefaultOptions = (
       base.quality = prefs.compressionQuality;
       break;
     case 'ocr':
-      // The ocr tool is English-only server-side for now; the pref still
-      // flows so it lights up the moment more packs land.
+      // English, Hindi, or both — the same allowlist the server enforces.
       base.language = prefs.ocrLanguage;
       break;
     default:

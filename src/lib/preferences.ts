@@ -22,7 +22,8 @@ export interface Preferences {
   exportFormat: 'png' | 'jpg' | 'tiff';
   exportDpi: '150' | '300' | '600';
   compressionQuality: 'low' | 'medium' | 'high' | 'extreme';
-  ocrLanguage: 'eng' | 'deu' | 'fra' | 'spa' | 'hin';
+  /** OCR scope is English and Hindi (plus both, for mixed pages). */
+  ocrLanguage: 'eng' | 'hin' | 'eng+hin';
   /** Capture resolution tier — 4:3 family only (live-quad alignment). */
   cameraQuality: 'standard' | 'high' | 'max';
   /** In-app notification feed polling — there are NO push notifications. */
@@ -69,6 +70,10 @@ const BACKUP_FREQUENCIES = new Set(['off', 'daily', 'weekly']);
 const VIEWER_MODES = new Set(['scroll', 'paged']);
 const VIEWER_THEMES = new Set(['auto', 'normal', 'night', 'sepia']);
 const TTS_RATES = new Set(['0.75', '1.0', '1.25', '1.5']);
+/** Mirrors job-service's OCR allowlist — a stored value outside it (e.g.
+ *  'deu' from before OCR was scoped to English + Hindi) would make every
+ *  OCR job fail at creation, so it resets to the default. */
+export const OCR_LANGUAGES = new Set(['eng', 'hin', 'eng+hin']);
 
 export const mergePreferences = (raw: unknown): Preferences => {
   if (typeof raw !== 'object' || raw === null) return { ...DEFAULT_PREFERENCES };
@@ -93,6 +98,9 @@ export const mergePreferences = (raw: unknown): Preferences => {
   }
   if (!TTS_RATES.has(out.ttsRate as string)) {
     out.ttsRate = DEFAULT_PREFERENCES.ttsRate;
+  }
+  if (!OCR_LANGUAGES.has(out.ocrLanguage as string)) {
+    out.ocrLanguage = DEFAULT_PREFERENCES.ocrLanguage;
   }
   return out as unknown as Preferences;
 };

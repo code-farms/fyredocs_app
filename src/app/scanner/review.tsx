@@ -463,10 +463,8 @@ export default function ReviewScreen() {
                   onChange={setLanguage}
                   options={[
                     { label: 'English', value: 'eng' },
-                    { label: 'Deutsch', value: 'deu' },
-                    { label: 'Français', value: 'fra' },
-                    { label: 'Español', value: 'spa' },
                     { label: 'हिन्दी', value: 'hin' },
+                    { label: 'Both', value: 'eng+hin' },
                   ]}
                 />
               </View>

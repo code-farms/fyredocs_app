@@ -190,14 +190,20 @@ export const ToolOptionsPanel = ({ tool, value, onChange }: Props) => {
       );
 
     case 'ocr':
-      // Language is pinned to English: the OCR service only ships the English
-      // pack today, and its API boundary rejects anything else. Reintroduce a
-      // picker when more packs land server-side.
+      // OCR scope is English and Hindi; "Both" runs one mixed-language pass
+      // (tesseract -l eng+hin). Mirrors job-service's ocrLanguages.
       return (
         <View>
           <Label>Language</Label>
-          <Text className="text-sm text-foreground">English</Text>
-          <Text className="mt-0.5 text-xs text-muted-foreground">More languages are coming soon.</Text>
+          <Segmented
+            value={(value.language as string) || 'eng'}
+            onChange={(v) => set({ language: v })}
+            options={[
+              { label: 'English', value: 'eng' },
+              { label: 'हिन्दी', value: 'hin' },
+              { label: 'Both', value: 'eng+hin' },
+            ]}
+          />
           <Label>DPI (optional, 72–600)</Label>
           <Input value={(value.dpi as string) ?? ''} onChangeText={(t) => set({ dpi: t })} keyboardType="number-pad" placeholder="150" />
         </View>

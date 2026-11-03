@@ -36,6 +36,14 @@ describe('mergePreferences', () => {
     expect(merged.cameraQuality).toBe('high');
   });
 
+  it('resets an OCR language outside English/Hindi to the default', () => {
+    // A device that saved 'deu' before OCR was scoped to English + Hindi
+    // would otherwise send a language job-service now rejects.
+    expect(mergePreferences({ ocrLanguage: 'deu' }).ocrLanguage).toBe('eng');
+    expect(mergePreferences({ ocrLanguage: 'hin' }).ocrLanguage).toBe('hin');
+    expect(mergePreferences({ ocrLanguage: 'eng+hin' }).ocrLanguage).toBe('eng+hin');
+  });
+
   it('re-validates the ttsRate enum; ttsVoice is any string', () => {
     const merged = mergePreferences({ ttsRate: '9.0', ttsVoice: 'com.apple.voice.samantha' });
     expect(merged.ttsRate).toBe('1.0');

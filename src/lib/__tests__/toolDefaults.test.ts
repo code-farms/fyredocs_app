@@ -13,7 +13,7 @@ const prefs: Preferences = {
   exportFormat: 'tiff',
   exportDpi: '300',
   compressionQuality: 'extreme',
-  ocrLanguage: 'deu',
+  ocrLanguage: 'eng+hin',
 };
 
 describe('resolveDefaultOptions', () => {
@@ -29,7 +29,7 @@ describe('resolveDefaultOptions', () => {
   });
 
   it('ocr takes language from preferences', () => {
-    expect(resolveDefaultOptions(getToolById('ocr')!, prefs)).toEqual({ language: 'deu' });
+    expect(resolveDefaultOptions(getToolById('ocr')!, prefs)).toEqual({ language: 'eng+hin' });
   });
 
   it('unrelated tools keep their registry defaults untouched', () => {

@@ -29,6 +29,7 @@ import {
 } from '@/lib/textExtraction';
 import { clipboardAvailable, copyToClipboard } from '@/lib/clipboard';
 import { formatRelative } from '@/lib/format';
+import { getPreferences } from '@/lib/preferences';
 import { toast } from '@/lib/toast';
 import { useColors } from '@/theme/colors';
 import { ActionSheet } from '@/components/ui/ActionSheet';
@@ -43,8 +44,8 @@ import { ProgressBar } from '@/components/ProgressBar';
 /**
  * The "Text" tab on the local document detail (Phase 5): extracted OCR text
  * with copy/edit/export, or an inline extract flow that runs the backend OCR
- * job right here (no tool screen detour). English-only until the optimize-pdf
- * image ships more language packs.
+ * job right here (no tool screen detour), in the Settings OCR language
+ * (English, Hindi, or both).
  */
 
 const IMAGE_TYPES = new Set(['jpg', 'jpeg', 'png', 'webp']);
@@ -86,7 +87,7 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
       const extracted = finished.result?.extractedText;
       if (extracted) {
         mut.setText.mutate(
-          { docId: doc.id, content: extracted, source: 'ocr', language: 'eng' },
+          { docId: doc.id, content: extracted, source: 'ocr', language: getPreferences().ocrLanguage },
           { onError: () => toast.error("Couldn't store the extracted text.") }
         );
         if (finished.result) setPdfOffer({ result: finished.result, jobId: finished.id });
@@ -180,7 +181,8 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
       setPhase('processing');
       // PDFs run the ocr tool; images go through scan-to-pdf's OCR path
       // (the ocr tool is PDF-only server-side).
-      const options = (isPdf ? { language: 'eng' } : { ocr: true, language: 'eng' }) as ToolOptions;
+      const language = getPreferences().ocrLanguage;
+      const options = (isPdf ? { language } : { ocr: true, language }) as ToolOptions;
       job.createJob(isPdf ? 'ocr' : 'scan-to-pdf', ids, options);
     } catch {
       setPhase('idle');
@@ -207,7 +209,7 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
   const runChunkJob = (ids: string[]): Promise<Job> =>
     new Promise((resolve, reject) => {
       chunkResolverRef.current = { resolve, reject };
-      chunkJob.createJob('ocr', ids, { language: 'eng' } as ToolOptions);
+      chunkJob.createJob('ocr', ids, { language: getPreferences().ocrLanguage } as ToolOptions);
     });
 
   // Resume detection: a persisted record for THIS file (size must match —
@@ -259,7 +261,7 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
         const finished = await runChunkJob(ids);
         rec = applyChunkResult(rec, finished.result?.extractedText ?? '');
         await saveExtractionRecord(rec);
-        mut.setText.mutate({ docId: doc.id, content: assembleText(rec), source: 'ocr', language: 'eng' });
+        mut.setText.mutate({ docId: doc.id, content: assembleText(rec), source: 'ocr', language: getPreferences().ocrLanguage });
         upload.reset();
       }
       await clearExtractionRecord(doc.id);
