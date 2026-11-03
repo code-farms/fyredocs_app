@@ -7,6 +7,7 @@ import {
   Search,
   Settings2,
   Share2,
+  Sparkles,
   Volume2,
 } from 'lucide-react-native';
 
@@ -43,6 +44,9 @@ export interface ViewerToolbarProps {
   onShare: () => void;
   onOpenDetails: () => void;
   onOpenSettings: () => void;
+  /** Opens the AI sheet; the control renders only when provided (AI gated
+   *  on capability + the aiReading flag by the screen). */
+  onOpenAi?: () => void;
 }
 
 export const ViewerToolbar = ({
@@ -63,6 +67,7 @@ export const ViewerToolbar = ({
   onShare,
   onOpenDetails,
   onOpenSettings,
+  onOpenAi,
 }: ViewerToolbarProps) => {
   const colors = useColors();
   return (
@@ -104,6 +109,9 @@ export const ViewerToolbar = ({
           onPress={onToggleBookmark}
           onLongPress={onOpenBookmarks}
         />
+      ) : null}
+      {hasDoc && onOpenAi ? (
+        <IconButton icon={Sparkles} label="Ask AI" size="sm" onPress={onOpenAi} />
       ) : null}
       {canShare ? (
         <IconButton icon={Share2} label="Share or print pages" size="sm" onPress={onShare} />

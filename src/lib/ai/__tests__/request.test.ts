@@ -8,6 +8,7 @@ import {
   estimateTokens,
   selectPages,
   summariesAsPages,
+  trimHistory,
 } from '../request';
 
 const content = ['one', '  ', 'three', 'four'].join('\f');
@@ -97,5 +98,26 @@ describe('buildAiRequest', () => {
 
   it('does not leak op-irrelevant inputs onto the wire', () => {
     expect(buildAiRequest('summarize', pages, { question: 'x', targetLang: 'y' })).toEqual({ op: 'summarize', pages });
+  });
+});
+
+describe('trimHistory', () => {
+  const turns = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ role: (i % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant', text: `t${i}` }));
+
+  it('keeps short histories as-is', () => {
+    expect(trimHistory(turns(4))).toEqual(turns(4));
+  });
+
+  it('keeps the most recent turns and starts on a user turn', () => {
+    const out = trimHistory(turns(9), 4);
+    expect(out.map((t) => t.text)).toEqual(['t6', 't7', 't8']);
+    expect(out[0].role).toBe('user');
+  });
+
+  it('clips over-long turns to the server cap', () => {
+    const out = trimHistory([{ role: 'user', text: 'x'.repeat(50) }], 20, 10);
+    expect(out[0].text).toHaveLength(10);
+    expect(out[0].text.endsWith('…')).toBe(true);
   });
 });

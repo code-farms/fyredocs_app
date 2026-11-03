@@ -24,6 +24,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Text } from '@/components/ui/Typography';
 import { PageRangeSheet } from '@/components/library/PageRangeSheet';
+import { AskChat } from '@/components/ai/AskChat';
 import { CitedText } from '@/components/ai/CitedText';
 
 /**
@@ -248,6 +249,22 @@ export const AiPanel = ({ doc, onNeedText }: { doc: LocalDocument; onNeedText: (
           ) : null}
         </Card>
       ) : null}
+
+      <Card className="mt-3">
+        <Text className="mb-2 font-semibold">Ask about this document</Text>
+        {effectiveScope ? (
+          <AskChat
+            key={effectiveScope.label}
+            pages={selectPages(content, effectiveScope.indices)}
+            pageCount={pageCount}
+            onCite={openPage}
+          />
+        ) : (
+          <Text variant="body-sm" tone="muted">
+            Pick up to {AI_MAX_PAGES} pages above to ask questions about them.
+          </Text>
+        )}
+      </Card>
 
       <PageRangeSheet
         visible={rangeOpen}

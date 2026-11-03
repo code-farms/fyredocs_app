@@ -100,3 +100,17 @@ export const buildAiRequest = (op: AiOp, pages: AiPage[], input: AiRequestInput 
   }
   return request;
 };
+
+/** Server limits for Ask history (ai-service internal/ops). */
+export const MAX_HISTORY_TURNS = 20;
+export const MAX_TURN_CHARS = 8000;
+
+/** Fit chat history to the server's limits instead of letting a long
+ *  conversation start failing with 413: keep the most recent turns, start
+ *  on a user turn so roles still alternate, and clip any turn over the
+ *  per-turn cap (long answers keep their beginning, which carries the gist). */
+export const trimHistory = (history: AiTurn[], maxTurns = MAX_HISTORY_TURNS, maxChars = MAX_TURN_CHARS): AiTurn[] => {
+  let kept = history.slice(-maxTurns);
+  while (kept.length > 0 && kept[0].role !== 'user') kept = kept.slice(1);
+  return kept.map((t) => (t.text.length > maxChars ? { ...t, text: `${t.text.slice(0, maxChars - 1)}…` } : t));
+};

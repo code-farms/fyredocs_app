@@ -57,6 +57,8 @@ import { ReadAloudBar } from '@/components/viewer/ReadAloudBar';
 import { ViewerPage } from '@/components/viewer/ViewerPage';
 import { ViewerSearchBar } from '@/components/viewer/ViewerSearchBar';
 import { ViewerToolbar } from '@/components/viewer/ViewerToolbar';
+import { ViewerAiSheet } from '@/components/viewer/ViewerAiSheet';
+import { aiAvailable } from '@/lib/ai/provider';
 import { highlightRectsFor } from '@/lib/pdf/oracle/pageHighlights';
 import type { NormalizedRect } from '@/lib/pdf/oracle/oracleMath';
 import { ZoomablePage } from '@/components/viewer/ZoomablePage';
@@ -118,6 +120,8 @@ export default function ViewerScreen() {
   const [resetTick, setResetTick] = useState(0);
   const [jumpOpen, setJumpOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const aiEnabled = aiAvailable() && isFlagEnabled('aiReading');
   const [searchOpen, setSearchOpen] = useState(false);
   const [marksOpen, setMarksOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -800,6 +804,7 @@ export default function ViewerScreen() {
                 docId ? router.push({ pathname: '/library/[id]', params: { id: docId } }) : undefined
               }
               onOpenSettings={() => setSheetOpen(true)}
+              onOpenAi={aiEnabled ? () => setAiOpen(true) : undefined}
             />
             {searchOpen && docId ? (
               <ViewerSearchBar
@@ -962,6 +967,15 @@ export default function ViewerScreen() {
         )}
         <View className="pb-2" />
       </BottomSheet>
+      {docId && aiEnabled ? (
+        <ViewerAiSheet
+          visible={aiOpen}
+          onClose={() => setAiOpen(false)}
+          docId={docId}
+          currentPage={currentPage}
+          onJump={jumpTo}
+        />
+      ) : null}
       </View>
     </View>
   );

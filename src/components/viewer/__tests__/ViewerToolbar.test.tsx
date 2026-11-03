@@ -105,4 +105,15 @@ describe('ViewerToolbar', () => {
     expect(screen.getByRole('button', { name: 'Back' })).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Viewer settings' })).toBeOnTheScreen();
   });
+
+  it('shows Ask AI only when the screen passes a handler (AI gated upstream)', () => {
+    const onOpenAi = jest.fn();
+    const { rerender } = render(<ViewerToolbar {...baseProps} />);
+    expect(screen.queryByRole('button', { name: 'Ask AI' })).toBeNull();
+    rerender(<ViewerToolbar {...baseProps} onOpenAi={onOpenAi} />);
+    fireEvent.press(screen.getByRole('button', { name: 'Ask AI' }));
+    expect(onOpenAi).toHaveBeenCalledTimes(1);
+    rerender(<ViewerToolbar {...baseProps} hasDoc={false} onOpenAi={onOpenAi} />);
+    expect(screen.queryByRole('button', { name: 'Ask AI' })).toBeNull();
+  });
 });
