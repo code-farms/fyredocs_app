@@ -114,6 +114,7 @@ function RootNavigator() {
       <Stack.Screen name="library/edit-text" options={{ headerShown: true, title: 'Edit text' }} />
       <Stack.Screen name="library/edit-pages" options={{ headerShown: true, title: 'Edit pages' }} />
       <Stack.Screen name="viewer" options={{ headerShown: false }} />
+      <Stack.Screen name="ai/flashcards" options={{ headerShown: true, title: 'Flashcards' }} />
       <Stack.Screen name="annotate" options={{ headerShown: false }} />
     </Stack>
   );

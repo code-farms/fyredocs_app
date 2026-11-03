@@ -1,42 +1,63 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { Copy, FileDown, LogIn, RotateCcw, ScanText, Sparkles, Square } from 'lucide-react-native';
+import { Copy, FileDown, Layers, LogIn, RotateCcw, ScanText, Sparkles, Square } from 'lucide-react-native';
 
 import { useAuth } from '@/auth/authContext';
 import { useAiOp } from '@/hooks/useAiOp';
+import { useAiQuota } from '@/hooks/useAiQuota';
 import { useDocumentText } from '@/hooks/useLibrary';
-import { parseList } from '@/lib/ai/parse';
-import type { AiOp } from '@/lib/ai/provider';
-import { AiRequestError, buildAiRequest, checkBudget, selectPages } from '@/lib/ai/request';
+import { checkCost, estimateRun, formatTokens } from '@/lib/ai/cost';
+import { setPendingDeck } from '@/lib/ai/flashcardSession';
+import { flashcardsToMarkdown, parseFlashcards, parseList } from '@/lib/ai/parse';
+import { collectAiText, getAiProvider, type AiOp, type AiRequest } from '@/lib/ai/provider';
+import {
+  AiRequestError,
+  buildAiRequest,
+  checkBudget,
+  chunkForMapReduce,
+  selectPages,
+  summariesAsPages,
+} from '@/lib/ai/request';
+import { translationForDisplay, translationToStoredText } from '@/lib/ai/translation';
 import { AI_MAX_PAGES } from '@/lib/budgets';
 import { clipboardAvailable, copyToClipboard } from '@/lib/clipboard';
 import { splitPages } from '@/lib/docSearch';
+import { formatDate } from '@/lib/format';
+import { humanizeJobFailure } from '@/lib/jobErrors';
 import { saveTextToLibrary } from '@/lib/library/importers';
 import type { LocalDocument } from '@/lib/library/types';
 import { canOpenInViewer } from '@/lib/openDocument';
 import { toast } from '@/lib/toast';
 import { useColors } from '@/theme/colors';
+import { ActionSheet } from '@/components/ui/ActionSheet';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { confirm } from '@/components/ui/ConfirmSheet';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { PromptModal } from '@/components/ui/PromptModal';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { Text } from '@/components/ui/Typography';
 import { PageRangeSheet } from '@/components/library/PageRangeSheet';
 import { AskChat } from '@/components/ai/AskChat';
 import { CitedText } from '@/components/ai/CitedText';
+import { RewriteSheet } from '@/components/ai/RewriteSheet';
 
 /**
- * The "AI" tab on the local document detail (Phase 23 §2): one-shot reading
- * ops over the document's stored text (text layer or OCR). Everything runs
- * through the ai-service proxy, so it is sign-in-only — guests get a hint,
- * not a broken button. Over AI_MAX_PAGES the whole-document scope is
- * disabled and the user picks a range: long documents are never silently
- * truncated.
+ * The "AI" tab on the local document detail (Phase 23 §2): reading ops,
+ * Ask, flashcards, translation and rewrite over the document's stored text
+ * (text layer or OCR). Everything runs through the ai-service proxy, so it
+ * is sign-in-only — guests get a hint, not a broken button.
+ *
+ * Cost honesty: every run is estimated the way the server reserves it
+ * (input + output cap). A run the quota can't cover is refused up front with
+ * the reset date; large or multi-part runs ask first. Over AI_MAX_PAGES the
+ * whole-document scope is disabled — the user picks a range or explicitly
+ * opts into summarizing in parts. Nothing is ever silently truncated.
  */
 
-type DocOp = Extract<AiOp, 'summarize' | 'explain' | 'keyPoints' | 'actionItems' | 'notes'>;
+type DocOp = Exclude<AiOp, 'ask' | 'rewrite'>;
 
 const OPS: { op: DocOp; label: string; saveAs: string }[] = [
   { op: 'summarize', label: 'Summarize', saveAs: 'Summary' },
@@ -44,9 +65,13 @@ const OPS: { op: DocOp; label: string; saveAs: string }[] = [
   { op: 'explain', label: 'Explain', saveAs: 'Explanation' },
   { op: 'actionItems', label: 'Action items', saveAs: 'Action items' },
   { op: 'notes', label: 'Study notes', saveAs: 'Notes' },
+  { op: 'flashcards', label: 'Flashcards', saveAs: 'Flashcards' },
+  { op: 'translate', label: 'Translate…', saveAs: 'Translation' },
 ];
 
 const LIST_OPS = new Set<AiOp>(['keyPoints', 'actionItems']);
+
+const LANGUAGES = ['English', 'Hindi', 'Spanish', 'French', 'German', 'Portuguese', 'Arabic', 'Bengali', 'Chinese', 'Japanese'];
 
 export const AiPanel = ({ doc, onNeedText }: { doc: LocalDocument; onNeedText: () => void }) => {
   const router = useRouter();
@@ -54,11 +79,18 @@ export const AiPanel = ({ doc, onNeedText }: { doc: LocalDocument; onNeedText: (
   const queryClient = useQueryClient();
   const { isAuthenticated } = useAuth();
   const text = useDocumentText(doc.id);
+  const quota = useAiQuota(isAuthenticated);
   const ai = useAiOp();
 
   const [scope, setScope] = useState<{ indices?: number[]; label: string } | null>(null);
   const [rangeOpen, setRangeOpen] = useState(false);
+  const [langOpen, setLangOpen] = useState(false);
+  const [otherLangOpen, setOtherLangOpen] = useState(false);
+  const [rewriteOpen, setRewriteOpen] = useState(false);
   const [lastOp, setLastOp] = useState<DocOp | null>(null);
+  const [targetLang, setTargetLang] = useState('');
+  const [parts, setParts] = useState<{ done: number; total: number } | null>(null);
+  const cancelParts = useRef(false);
 
   const content = text.data?.content ?? '';
   const pageCount = useMemo(() => (content ? splitPages(content).length : 0), [content]);
@@ -95,18 +127,80 @@ export const AiPanel = ({ doc, onNeedText }: { doc: LocalDocument; onNeedText: (
     );
   }
 
-  const runOp = (op: DocOp) => {
+  const refreshQuota = () => void queryClient.invalidateQueries({ queryKey: ['ai', 'quota'] });
+
+  /** Cost gate: false when refused or declined. */
+  const affordable = async (requests: AiRequest[], calls = requests.length): Promise<boolean> => {
+    const c = checkCost(estimateRun(requests), quota.data, calls);
+    if (c.kind === 'insufficient') {
+      toast.error(
+        `Not enough AI quota left this month — this needs about ${formatTokens(c.estimate)} tokens and ${formatTokens(c.remaining)} remain. It resets ${formatDate(c.resetsAt)}.`,
+      );
+      return false;
+    }
+    if (c.kind === 'confirm') {
+      const left = c.remaining !== undefined ? ` of the ${formatTokens(c.remaining)} you have left this month` : '';
+      return confirm({
+        title: calls > 1 ? `Run ${calls} AI requests?` : 'Run a large AI request?',
+        message: `This uses up to about ${formatTokens(c.estimate)} tokens${left}.`,
+        confirmLabel: 'Run',
+      });
+    }
+    return true;
+  };
+
+  const runOp = async (op: DocOp, lang?: string) => {
     if (!effectiveScope) {
       setRangeOpen(true);
       return;
     }
+    let request: AiRequest;
     try {
-      const request = buildAiRequest(op, selectPages(content, effectiveScope.indices));
-      setLastOp(op);
-      void ai.run(request);
+      request = buildAiRequest(op, selectPages(content, effectiveScope.indices), { targetLang: lang });
     } catch (err) {
       toast.error(err instanceof AiRequestError ? err.message : "Couldn't start that.");
+      return;
     }
+    if (!(await affordable([request]))) return;
+    setLastOp(op);
+    if (lang) setTargetLang(lang);
+    await ai.run(request);
+    refreshQuota();
+  };
+
+  /** Explicit map-reduce for documents over the page budget: summarize each
+   *  AI_MAX_PAGES chunk, then summarize the summaries. Opt-in and confirmed
+   *  (it is several requests), never a silent fallback. */
+  const summarizeInParts = async () => {
+    const provider = getAiProvider();
+    if (!provider) return;
+    const chunks = chunkForMapReduce(selectPages(content));
+    const requests = chunks.map((c) => buildAiRequest('summarize', c));
+    if (!(await affordable(requests, chunks.length + 1))) return;
+    cancelParts.current = false;
+    ai.reset();
+    setLastOp('summarize');
+    setParts({ done: 0, total: chunks.length });
+    const summaries: string[] = [];
+    for (let i = 0; i < requests.length; i++) {
+      if (cancelParts.current) break;
+      try {
+        summaries.push((await collectAiText(provider.run(requests[i]))).text);
+      } catch (err) {
+        toast.error(humanizeJobFailure((err as { code?: string }).code, undefined));
+        setParts(null);
+        refreshQuota();
+        return;
+      }
+      setParts({ done: i + 1, total: chunks.length });
+    }
+    setParts(null);
+    if (cancelParts.current) {
+      refreshQuota();
+      return;
+    }
+    await ai.run(buildAiRequest('summarize', summariesAsPages(chunks, summaries)));
+    refreshQuota();
   };
 
   const openPage = (pageIndex: number) => {
@@ -118,28 +212,70 @@ export const AiPanel = ({ doc, onNeedText }: { doc: LocalDocument; onNeedText: (
   };
 
   const meta = OPS.find((o) => o.op === lastOp);
-  const running = ai.state.status === 'running';
+  const running = ai.state.status === 'running' || parts !== null;
   const answer = ai.state.text;
+  const cards = lastOp === 'flashcards' && ai.state.status === 'done' ? parseFlashcards(answer) : [];
 
-  const save = async () => {
-    if (!meta || !answer) return;
+  const saveAs = async (name: string, body: string) => {
     try {
-      const saved = await saveTextToLibrary(`${doc.name} — ${meta.saveAs}`, answer);
+      const saved = await saveTextToLibrary(name, body);
       void queryClient.invalidateQueries({ queryKey: ['library'] });
-      toast.success(`Saved ${meta.saveAs.toLowerCase()} to your library`);
+      toast.success('Saved to your library');
       router.push({ pathname: '/library/[id]', params: { id: saved.id } });
     } catch {
       toast.error("Couldn't save to the library.");
     }
   };
 
+  const save = () => {
+    if (!meta || !answer) return;
+    if (lastOp === 'flashcards') return saveAs(`${doc.name} — Flashcards`, flashcardsToMarkdown(doc.name, cards));
+    if (lastOp === 'translate') return saveAs(`${doc.name} — ${targetLang}`, translationToStoredText(answer));
+    return saveAs(`${doc.name} — ${meta.saveAs}`, answer);
+  };
+
   const copy = async () => {
     try {
-      await copyToClipboard(answer);
+      await copyToClipboard(lastOp === 'translate' ? translationForDisplay(answer) : answer);
       toast.success('Copied to clipboard');
     } catch {
       toast.error("Couldn't copy the text.");
     }
+  };
+
+  const resultBody = () => {
+    if (parts) {
+      return (
+        <Text tone="muted" accessibilityLiveRegion="polite">
+          Summarizing part {Math.min(parts.done + 1, parts.total)} of {parts.total}…
+        </Text>
+      );
+    }
+    if (running && !answer) return <Text tone="muted">Reading the document…</Text>;
+    if (lastOp === 'flashcards') {
+      if (running) return <Text tone="muted">Writing flashcards…</Text>;
+      return cards.length > 0 ? (
+        <Text>{cards.length} flashcards ready.</Text>
+      ) : ai.state.status === 'done' ? (
+        <Text tone="muted">No flashcards came back — try again or pick different pages.</Text>
+      ) : null;
+    }
+    if (lastOp === 'translate') return <Text selectable>{translationForDisplay(answer)}</Text>;
+    if (meta && LIST_OPS.has(meta.op) && !running) {
+      return (
+        <View className="gap-2">
+          {parseList(answer).map((item, i) => (
+            <View key={i} className="flex-row gap-2">
+              <Text tone="muted">•</Text>
+              <View className="flex-1">
+                <CitedText text={item} pageCount={pageCount} onCite={openPage} />
+              </View>
+            </View>
+          ))}
+        </View>
+      );
+    }
+    return <CitedText text={answer} pageCount={pageCount} onCite={running ? undefined : openPage} />;
   };
 
   return (
@@ -155,9 +291,21 @@ export const AiPanel = ({ doc, onNeedText }: { doc: LocalDocument; onNeedText: (
           <Button title="Pages…" variant="ghost" size="sm" onPress={() => setRangeOpen(true)} />
         </View>
         {!budget.ok && !scope ? (
-          <Text variant="caption" tone="muted" className="mt-2">
-            This document has {pageCount} pages; AI reads up to {AI_MAX_PAGES} at a time so nothing is cut off silently.
-          </Text>
+          <>
+            <Text variant="caption" tone="muted" className="mt-2">
+              This document has {pageCount} pages; AI reads up to {AI_MAX_PAGES} at a time so nothing is cut off silently.
+            </Text>
+            <View className="mt-2 items-start">
+              <Button
+                title={`Summarize all ${pageCount} pages in parts`}
+                variant="outline"
+                size="sm"
+                disabled={running}
+                icon={<Layers size={14} color={colors.primary} />}
+                onPress={() => void summarizeInParts()}
+              />
+            </View>
+          </>
         ) : null}
         <View className="mt-3 flex-row flex-wrap gap-2">
           {OPS.map((o) => (
@@ -167,45 +315,39 @@ export const AiPanel = ({ doc, onNeedText }: { doc: LocalDocument; onNeedText: (
               size="sm"
               variant={lastOp === o.op ? 'primary' : 'outline'}
               disabled={running}
-              onPress={() => runOp(o.op)}
+              onPress={() => (o.op === 'translate' ? setLangOpen(true) : void runOp(o.op))}
             />
           ))}
+          <Button title="Simplify text…" size="sm" variant="outline" disabled={running} onPress={() => setRewriteOpen(true)} />
         </View>
+        {quota.data ? (
+          <Text variant="caption" tone="subtle" className="mt-3">
+            {formatTokens(quota.data.remainingTokens)} of {formatTokens(quota.data.limitTokens)} AI tokens left this month
+          </Text>
+        ) : null}
       </Card>
 
-      {ai.state.status !== 'idle' && meta ? (
+      {(ai.state.status !== 'idle' || parts) && meta ? (
         <Card className="mt-3">
           <View className="mb-2 flex-row items-center justify-between">
-            <Text className="font-semibold">{meta.label}</Text>
+            <Text className="font-semibold">
+              {lastOp === 'translate' && targetLang ? `Translation · ${targetLang}` : meta.label}
+            </Text>
             {running ? (
               <Button
                 title="Stop"
                 variant="ghost"
                 size="sm"
                 icon={<Square size={14} color={colors.primary} />}
-                onPress={ai.stop}
+                onPress={() => {
+                  cancelParts.current = true;
+                  ai.stop();
+                }}
               />
             ) : null}
           </View>
 
-          {running && !answer ? (
-            <Text tone="muted" accessibilityLiveRegion="polite">
-              Reading the document…
-            </Text>
-          ) : LIST_OPS.has(meta.op) && !running ? (
-            <View className="gap-2">
-              {parseList(answer).map((item, i) => (
-                <View key={i} className="flex-row gap-2">
-                  <Text tone="muted">•</Text>
-                  <View className="flex-1">
-                    <CitedText text={item} pageCount={pageCount} onCite={openPage} />
-                  </View>
-                </View>
-              ))}
-            </View>
-          ) : (
-            <CitedText text={answer} pageCount={pageCount} onCite={running ? undefined : openPage} />
-          )}
+          {resultBody()}
 
           {ai.state.status === 'error' ? (
             <View className="mt-3">
@@ -216,19 +358,29 @@ export const AiPanel = ({ doc, onNeedText }: { doc: LocalDocument; onNeedText: (
                   variant="outline"
                   size="sm"
                   icon={<RotateCcw size={14} color={colors.primary} />}
-                  onPress={() => runOp(meta.op)}
+                  onPress={() => void runOp(meta.op, lastOp === 'translate' ? targetLang : undefined)}
                 />
               </View>
             </View>
           ) : null}
 
-          {ai.state.status === 'done' && answer ? (
+          {ai.state.status === 'done' && answer && !running ? (
             <>
               <Text variant="caption" tone="subtle" className="mt-3">
                 AI can make mistakes — check important details against the pages cited.
               </Text>
-              <View className="mt-3 flex-row gap-2">
-                {clipboardAvailable ? (
+              <View className="mt-3 flex-row flex-wrap gap-2">
+                {lastOp === 'flashcards' && cards.length > 0 ? (
+                  <Button
+                    title="Review"
+                    size="sm"
+                    onPress={() => {
+                      setPendingDeck(doc.name, cards);
+                      router.push('/ai/flashcards');
+                    }}
+                  />
+                ) : null}
+                {clipboardAvailable && lastOp !== 'flashcards' ? (
                   <Button
                     title="Copy"
                     variant="outline"
@@ -237,13 +389,15 @@ export const AiPanel = ({ doc, onNeedText }: { doc: LocalDocument; onNeedText: (
                     onPress={() => void copy()}
                   />
                 ) : null}
-                <Button
-                  title="Save to library"
-                  variant="outline"
-                  size="sm"
-                  icon={<FileDown size={14} color={colors.primary} />}
-                  onPress={() => void save()}
-                />
+                {lastOp !== 'flashcards' || cards.length > 0 ? (
+                  <Button
+                    title="Save to library"
+                    variant="outline"
+                    size="sm"
+                    icon={<FileDown size={14} color={colors.primary} />}
+                    onPress={() => void save()}
+                  />
+                ) : null}
               </View>
             </>
           ) : null}
@@ -282,6 +436,27 @@ export const AiPanel = ({ doc, onNeedText }: { doc: LocalDocument; onNeedText: (
           setScope({ indices: sel.indices, label: sel.label });
         }}
       />
+      <ActionSheet
+        visible={langOpen}
+        onClose={() => setLangOpen(false)}
+        title="Translate into"
+        actions={[
+          ...LANGUAGES.map((lang) => ({ label: lang, onPress: () => void runOp('translate', lang) })),
+          { label: 'Other language…', onPress: () => setOtherLangOpen(true) },
+        ]}
+      />
+      <PromptModal
+        visible={otherLangOpen}
+        title="Translate into"
+        placeholder="e.g. Marathi, Korean, Swahili"
+        confirmLabel="Translate"
+        onCancel={() => setOtherLangOpen(false)}
+        onConfirm={(lang) => {
+          setOtherLangOpen(false);
+          if (lang.trim()) void runOp('translate', lang.trim());
+        }}
+      />
+      <RewriteSheet visible={rewriteOpen} onClose={() => setRewriteOpen(false)} />
     </View>
   );
 };

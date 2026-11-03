@@ -86,6 +86,9 @@ Two mechanisms exist; never add a third.
   `mailAvailable`, `secureRandomAvailable`, `pdfRasterAvailable`) answer
   "does this RUNTIME have the native module" — defensive `require` at module
   scope, false until the dev client is rebuilt with the dependency.
+  `aiAvailable()` (`src/lib/ai/provider.ts`) is the one non-native member:
+  "a real AI provider is registered" (the ai-service proxy, registered in
+  the root layout). It pairs with the `aiReading` flag like the rest.
 - **Feature flags** (`src/lib/flags.ts`) answer "should this user see this
   YET" — precedence: code defaults (all `true`) < remote (`GET
   /api/config/flags`, gateway env, cached, fail-open) < device-local dev

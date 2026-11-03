@@ -25,7 +25,34 @@ jest.mock('@/hooks/useLibrary', () => ({
 }));
 
 jest.mock('@/lib/openDocument', () => ({ canOpenInViewer: () => true }));
+
+let mockQuota: { remainingTokens: number; limitTokens: number; resetsAt: string } | undefined;
+jest.mock('@/hooks/useAiQuota', () => ({ useAiQuota: () => ({ data: mockQuota }) }));
+
+const mockConfirm = jest.fn(async () => true);
+jest.mock('@/components/ui/ConfirmSheet', () => ({ confirm: (...a: unknown[]) => mockConfirm(...(a as [])) }));
+
+const mockToastError = jest.fn();
+jest.mock('@/lib/toast', () => ({ toast: { error: (m: string) => mockToastError(m), success: jest.fn(), info: jest.fn() } }));
+
+const mockSetPendingDeck = jest.fn();
+jest.mock('@/lib/ai/flashcardSession', () => ({ setPendingDeck: (...a: unknown[]) => mockSetPendingDeck(...a) }));
 jest.mock('@/components/library/PageRangeSheet', () => ({ PageRangeSheet: () => null }));
+// The real sheet fires actions after its dismiss animation; inline buttons
+// keep the test on the panel's behaviour.
+jest.mock('@/components/ui/ActionSheet', () => {
+  const { Pressable, Text } = jest.requireActual('react-native');
+  return {
+    ActionSheet: ({ visible, actions }: { visible: boolean; actions: { label: string; onPress: () => void }[] }) =>
+      visible
+        ? actions.map((a) => (
+            <Pressable key={a.label} onPress={a.onPress}>
+              <Text>{a.label}</Text>
+            </Pressable>
+          ))
+        : null,
+  };
+});
 
 const doc = { id: 'd1', name: 'Report', fileType: 'pdf' } as LocalDocument;
 
@@ -36,6 +63,9 @@ describe('AiPanel', () => {
     mockAuthed = true;
     mockContent = 'Revenue grew.\fCosts fell.';
     mockPush.mockClear();
+    mockQuota = undefined;
+    mockConfirm.mockClear();
+    mockToastError.mockClear();
   });
   afterEach(() => registerAiProvider(null));
 
@@ -97,5 +127,56 @@ describe('AiPanel', () => {
     expect(screen.getByText('Pick up to 50 pages')).toBeOnTheScreen();
     fireEvent.press(screen.getByText('Summarize'));
     expect(stub.calls).toHaveLength(0);
+  });
+
+  it('hands a generated deck to the review screen', async () => {
+    registerAiProvider(createStubProvider({ chunks: () => ['Q: One?\nA: 1\n\nQ: Two?\nA: 2'] }));
+    renderPanel();
+    fireEvent.press(screen.getByText('Flashcards'));
+    await waitFor(() => expect(screen.getByText('2 flashcards ready.')).toBeOnTheScreen());
+    fireEvent.press(screen.getByText('Review'));
+    expect(mockSetPendingDeck).toHaveBeenCalledWith('Report', [
+      { front: 'One?', back: '1' },
+      { front: 'Two?', back: '2' },
+    ]);
+    expect(mockPush).toHaveBeenCalledWith('/ai/flashcards');
+  });
+
+  it('translates into a picked language and shows page headings', async () => {
+    const stub = createStubProvider({ chunks: () => ['<<page 1>>\nIngresos.\n<<page 2>>\nCostos.'] });
+    registerAiProvider(stub);
+    renderPanel();
+    fireEvent.press(screen.getByText('Translate…'));
+    fireEvent.press(screen.getByText('Spanish'));
+    await waitFor(() => expect(screen.getByText('Translation · Spanish')).toBeOnTheScreen());
+    expect(stub.calls[0].targetLang).toBe('Spanish');
+    await waitFor(() => expect(screen.getByText(/Page 2 Costos\./)).toBeOnTheScreen());
+  });
+
+  it('refuses a run the quota cannot cover, with the reset date', () => {
+    mockQuota = { remainingTokens: 100, limitTokens: 300000, resetsAt: '2026-12-01T00:00:00Z' };
+    const stub = createStubProvider();
+    registerAiProvider(stub);
+    renderPanel();
+    expect(screen.getByText('100 of 300k AI tokens left this month')).toBeOnTheScreen();
+    fireEvent.press(screen.getByText('Summarize'));
+    return waitFor(() => {
+      expect(mockToastError).toHaveBeenCalledWith(expect.stringContaining('Not enough AI quota left this month'));
+      expect(stub.calls).toHaveLength(0);
+    });
+  });
+
+  it('summarizes an over-budget document in confirmed parts, then reduces', async () => {
+    mockContent = Array.from({ length: 120 }, (_, i) => `page ${i}`).join('\f');
+    let n = 0;
+    const stub = createStubProvider({ chunks: () => [`part ${++n}`] });
+    registerAiProvider(stub);
+    renderPanel();
+    fireEvent.press(screen.getByText('Summarize all 120 pages in parts'));
+    await waitFor(() => expect(stub.calls).toHaveLength(4));
+    expect(mockConfirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Run 4 AI requests?' }));
+    expect(stub.calls.slice(0, 3).map((c) => c.pages.length)).toEqual([50, 50, 20]);
+    expect(stub.calls[3].pages.map((p) => p.index)).toEqual([0, 50, 100]);
+    expect(stub.calls[3].pages.map((p) => p.text)).toEqual(['part 1', 'part 2', 'part 3']);
   });
 });

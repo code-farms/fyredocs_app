@@ -14,7 +14,8 @@ export const ANNOTATE_MAX_PAGES = 50;
  *  whole-document job the user silently waits minutes on. */
 export const EXTRACT_CHUNK_THRESHOLD = 40;
 
-/** Reserved for Phase 23's AI features: prompts are token-bounded, so AI
- *  operations will cap page counts. The GATE lands with Phase 23 — only the
- *  constant lives here so budgets stay in one file. */
+/** AI ops send at most this many pages per request (Phase 23). Mirrored by
+ *  ai-service's ops.MaxPages, so both sides refuse the same work. Over it the
+ *  AI tab disables whole-document scope: pick a range, or opt into the
+ *  confirmed summarize-in-parts run — never a silent truncation. */
 export const AI_MAX_PAGES = 50;

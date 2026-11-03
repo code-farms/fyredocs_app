@@ -52,6 +52,10 @@ export const writeTextFile = (relPath: string, text: string): number => {
   return dest.size ?? 0;
 };
 
+/** Reads a UTF-8 text file from the library tree (saved notes and
+ *  flashcard decks, Phase 23). */
+export const readTextFile = (relPath: string): Promise<string> => fileFor(relPath).text();
+
 /** Writes raw bytes into the library tree (Phase 14 on-device PDF writer).
  *  Returns the byte size on disk. */
 export const writeBytesFile = (relPath: string, bytes: Uint8Array): number => {
