@@ -143,6 +143,14 @@ export const mapApiJob = (
       ? metadata.extractedText
       : undefined;
   const textTruncated = metadata?.textTruncated === true ? true : undefined;
+  // Scan clean-up warnings (e.g. glare that blew out text): kept only when
+  // well-formed — a malformed entry is dropped, never rendered.
+  const warnings = Array.isArray(metadata?.warnings)
+    ? (metadata.warnings as unknown[]).flatMap((w) => {
+        const o = w as { page?: unknown; code?: unknown };
+        return typeof o?.page === 'number' && typeof o?.code === 'string' ? [{ page: o.page, code: o.code }] : [];
+      })
+    : [];
   const completedAt =
     state === 'completed' ? parseDate(apiJob.completedAt ?? apiJob.CompletedAt, updatedAt) : undefined;
   const expiresAt = parseDate(apiJob.expiresAt ?? apiJob.ExpiresAt, updatedAt);
@@ -169,6 +177,7 @@ export const mapApiJob = (
             expiresAt,
             ...(extractedText ? { extractedText } : {}),
             ...(textTruncated ? { textTruncated } : {}),
+            ...(warnings.length > 0 ? { warnings } : {}),
           }
         : undefined,
     error:

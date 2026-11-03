@@ -61,3 +61,19 @@ describe('mapApiJob OCR metadata', () => {
     expect(processing.result).toBeUndefined();
   });
 });
+
+describe('mapApiJob scan warnings (Phase 23 §4)', () => {
+  it('keeps well-formed warnings and drops malformed ones', () => {
+    const job = mapApiJob(
+      { ...base, metadata: { warnings: [{ page: 2, code: 'glare' }, { page: 'x', code: 'glare' }, null] } },
+      'scan-to-pdf',
+      ['u1'],
+      {},
+    );
+    expect(job.result?.warnings).toEqual([{ page: 2, code: 'glare' }]);
+  });
+
+  it('omits the field when there are none', () => {
+    expect(mapApiJob(base, 'scan-to-pdf', ['u1'], {}).result?.warnings).toBeUndefined();
+  });
+});

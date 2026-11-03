@@ -1,4 +1,5 @@
 import { apiJson } from '@/api/client';
+import { clampMids, type EdgeMids } from '@/lib/scanner/curve';
 import { Quad, clampQuad, fullImageQuad } from '@/lib/scanner/quad';
 
 /**
@@ -13,6 +14,10 @@ export interface DetectEdgesResult {
   /** Decoded pixel grid the corners are normalized against. */
   width: number;
   height: number;
+  /** Suggested curved-crop midpoints (only with confidence > 0). */
+  edgeMids?: EdgeMids;
+  /** Largest edge bow / edge length; 0 = flat. */
+  curvature?: number;
 }
 
 type Envelope<T> = { success: boolean; message: string; data: T };
@@ -31,7 +36,15 @@ export const detectEdges = async (
     if (!data?.corners) {
       return { corners: fullImageQuad(), confidence: 0, width: 0, height: 0 };
     }
-    return { ...data, corners: clampQuad(data.corners) };
+    const mids = data.edgeMids;
+    const validMids =
+      mids && (['top', 'right', 'bottom', 'left'] as const).every((k) => Number.isFinite(mids[k]?.x) && Number.isFinite(mids[k]?.y));
+    return {
+      ...data,
+      corners: clampQuad(data.corners),
+      edgeMids: validMids ? clampMids(mids) : undefined,
+      curvature: typeof data.curvature === 'number' && Number.isFinite(data.curvature) ? data.curvature : 0,
+    };
   } catch {
     // Detection is a suggestion — capture must never fail because of it.
     return { corners: fullImageQuad(), confidence: 0, width: 0, height: 0 };

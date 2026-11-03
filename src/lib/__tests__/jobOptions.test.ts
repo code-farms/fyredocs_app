@@ -142,3 +142,24 @@ describe('normalizeOptions: password-protect', () => {
     ).toEqual({ password: 'abcd', permissions: { ...DEFAULTS, allowPrint: false } });
   });
 });
+
+describe('normalizeOptions: scan-to-pdf clean-up and curved crop (Phase 23 §4)', () => {
+  const corners = { tl: { x: 0.1, y: 0.1 }, tr: { x: 0.9, y: 0.1 }, br: { x: 0.9, y: 0.9 }, bl: { x: 0.1, y: 0.9 } };
+  const edgeMids = { top: { x: 0.5, y: 0.15 }, right: { x: 0.9, y: 0.5 }, bottom: { x: 0.5, y: 0.9 }, left: { x: 0.1, y: 0.5 } };
+
+  it('sends only true clean-up flags, rebuilt (job-service rejects unknown keys)', () => {
+    const out = norm('scan-to-pdf', {
+      pages: [{ cleanup: { shadows: true, glare: false, fingers: true, bogus: true } as never }],
+    });
+    expect(out).toEqual({ pages: [{ cleanup: { shadows: true, fingers: true } }] });
+  });
+
+  it('sends edgeMids only alongside corners', () => {
+    expect(norm('scan-to-pdf', { pages: [{ corners, edgeMids }] })).toEqual({ pages: [{ corners, edgeMids }] });
+    expect(norm('scan-to-pdf', { pages: [{ edgeMids }] })).toBeUndefined();
+  });
+
+  it('omits pages entirely when no page has work', () => {
+    expect(norm('scan-to-pdf', { pages: [{ cleanup: { shadows: false } }, {}] })).toBeUndefined();
+  });
+});

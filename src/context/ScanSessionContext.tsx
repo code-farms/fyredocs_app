@@ -21,6 +21,7 @@ import {
 import { captureJpegQuality, getPreferences } from '@/lib/preferences';
 import { reconcileSnapshot, takeSnapshot, type PagesSnapshot } from '@/lib/scanner/pagesHistory';
 import { DocSize, Quad, classifyDocSize } from '@/lib/scanner/quad';
+import type { EdgeMids } from '@/lib/scanner/curve';
 
 /**
  * In-memory state for one scanning session. Each captured page eagerly
@@ -47,6 +48,13 @@ export interface ScanPage {
   confidence?: number;
   /** User-adjusted corners (normalized); undefined = use detected/none. */
   corners?: Quad;
+  /** Curved crop the user set in crop (Phase 23 §4); null = explicitly flat;
+   *  undefined = follow detection's suggestion (see pageMids). */
+  edgeMids?: EdgeMids | null;
+  /** Detection's curved-crop suggestion for the DETECTED quad. */
+  suggestedMids?: EdgeMids;
+  /** Detection's largest edge bow (0 = flat). */
+  curvature?: number;
   /** Whether this page arrived pre-cropped from the native scanner. */
   preCropped?: boolean;
   rotation: 0 | 90 | 180 | 270;
@@ -92,7 +100,7 @@ interface ScanSessionValue {
   /** Appends a white A4 page (Skia builds only). */
   addBlankPage: () => Promise<void>;
   /** History-pushing commit for crop-screen edits. */
-  applyCrop: (id: string, patch: Pick<ScanPage, 'corners' | 'rotation' | 'detectedSize'>) => void;
+  applyCrop: (id: string, patch: Pick<ScanPage, 'corners' | 'rotation' | 'detectedSize' | 'edgeMids'>) => void;
   updatePage: (id: string, patch: Partial<ScanPage>) => void;
   retryUpload: (id: string) => void;
   /** Sets a page's enhancement and re-bakes/re-uploads it in the background. */
@@ -215,6 +223,8 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
               detected: result.corners,
               confidence: result.confidence,
               detectedSize: size,
+              suggestedMids: result.edgeMids,
+              curvature: result.curvature ?? 0,
               ...(rotation ? { rotation } : {}),
             });
           }
@@ -411,7 +421,7 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const applyCrop = useCallback(
-    (id: string, patch: Pick<ScanPage, 'corners' | 'rotation' | 'detectedSize'>) => {
+    (id: string, patch: Pick<ScanPage, 'corners' | 'rotation' | 'detectedSize' | 'edgeMids'>) => {
       pushHistory();
       updatePage(id, patch);
     },

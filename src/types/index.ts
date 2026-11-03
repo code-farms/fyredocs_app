@@ -191,6 +191,8 @@ export interface JobResult {
   extractedText?: string;
   /** True when extractedText hit the backend's 512 KB cap. */
   textTruncated?: boolean;
+  /** Per-page outcomes the user should act on (scan-to-pdf clean-up). */
+  warnings?: { page: number; code: string }[];
 }
 
 export interface Job {
@@ -300,6 +302,25 @@ export interface ScanPageOptions {
     bl: { x: number; y: number };
   };
   rotation?: 0 | 90 | 180 | 270;
+  /** Curved-crop edge midpoints (Phase 23 §4 dewarp); requires corners. */
+  edgeMids?: {
+    top: { x: number; y: number };
+    right: { x: number; y: number };
+    bottom: { x: number; y: number };
+    left: { x: number; y: number };
+  };
+  /** Classical server-side clean-up passes (Phase 23 §4). */
+  cleanup?: ScanCleanup;
+}
+
+/** Server-side clean-up flags; mirrors job-service's strict cleanup shape. */
+export interface ScanCleanup {
+  shadows?: boolean;
+  background?: boolean;
+  glare?: boolean;
+  fingers?: boolean;
+  holes?: boolean;
+  auto?: boolean;
 }
 
 export interface ScanToPdfOptions {

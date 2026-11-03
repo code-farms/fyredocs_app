@@ -14,7 +14,7 @@ import {
 } from 'lucide-react-native';
 
 import { ScanPage, useScanSession } from '@/context/ScanSessionContext';
-import { ScanToPdfOptions } from '@/types';
+import { ScanCleanup, ScanToPdfOptions } from '@/types';
 import { useAuth } from '@/auth/authContext';
 import { useActiveOrg } from '@/context/ActiveOrgContext';
 import { aiAvailable } from '@/lib/ai/provider';
@@ -26,6 +26,7 @@ import { setDocumentText } from '@/lib/library/store';
 import { getPreferences } from '@/lib/preferences';
 import { skiaAvailable } from '@/lib/scanner/enhanceEngine';
 import { FILTER_LABELS, isNeutralEnhancement } from '@/lib/scanner/filters';
+import { insetMids, mirrorMidsH, pageMids } from '@/lib/scanner/curve';
 import { DOC_SIZE_LABELS, DocSize, fullImageQuad, insetQuad, mirrorQuadH } from '@/lib/scanner/quad';
 import { toast } from '@/lib/toast';
 import { Badge } from '@/components/ui/Badge';
@@ -55,6 +56,10 @@ export default function ReviewScreen() {
   const [margin, setMargin] = useState<'none' | 'small' | 'normal' | 'large'>('none');
   const [enhance, setEnhance] = useState<Enhance>('none');
   const [ocr, setOcr] = useState(false);
+  // Server-side clean-up (Phase 23 §4), applied to every page. Document-level
+  // rather than per page: these run in the worker regardless of on-device
+  // Skia, and a scan session is one document.
+  const [cleanup, setCleanup] = useState<ScanCleanup>({});
   const [language, setLanguage] = useState<string>(() => getPreferences().ocrLanguage);
   const [docName, setDocName] = useState(() => `Scan ${format(new Date(), 'MMM d')}`);
   const [phase, setPhase] = useState<'review' | 'processing' | 'complete'>('review');
@@ -154,12 +159,25 @@ export default function ReviewScreen() {
         }
         // flipH bakes mirrored pixels — corners detected on the unflipped
         // image must mirror WITH them, but only when the bake actually ships.
+        // The curve follows its quad through the same two transforms, so a
+        // curved crop never drifts off an inset or mirrored page. A curve
+        // only exists with corners (it is relative to them).
+        const base = p.corners ?? (p.preCropped ? undefined : p.detected);
+        let edgeMids = base ? pageMids(p) : undefined;
+        if (edgeMids && base && p.enhancement?.borderCleanup) {
+          edgeMids = insetMids(base, edgeMids, 0.02);
+        }
+        if (edgeMids && p.enhancement?.flipH && usesEnhanced(p)) {
+          edgeMids = mirrorMidsH(edgeMids);
+        }
         if (p.enhancement?.flipH && usesEnhanced(p) && corners) {
           corners = mirrorQuadH(corners);
         }
         return {
           ...(corners ? { corners } : {}),
           ...(p.rotation ? { rotation: p.rotation } : {}),
+          ...(corners && edgeMids ? { edgeMids } : {}),
+          ...(Object.values(cleanup).some(Boolean) ? { cleanup } : {}),
         };
       }),
     };
@@ -406,6 +424,32 @@ export default function ReviewScreen() {
               </>
             )}
 
+            <Text variant="body" className="mb-1 mt-4 font-medium">
+              Clean-up
+            </Text>
+            <Text variant="caption" tone="muted" className="mb-1">
+              Runs when the PDF is built, so it shows in the result — not in the page previews.
+            </Text>
+            {(
+              [
+                ['shadows', 'Deep shadow removal'],
+                ['background', 'Clean background (paper → white)'],
+                ['fingers', 'Remove fingers at the edges'],
+                ['holes', 'Remove punch holes'],
+                ['glare', 'Reduce glare'],
+                ...(skiaAvailable ? [] : ([['auto', 'Auto clean-up']] as const)),
+              ] as const
+            ).map(([key, label]) => (
+              <View key={key} className="mt-1 flex-row items-center justify-between">
+                <Text variant="body-sm">{label}</Text>
+                <Switch
+                  value={!!cleanup[key]}
+                  onValueChange={(v) => setCleanup((c) => ({ ...c, [key]: v }))}
+                  accessibilityLabel={label}
+                />
+              </View>
+            ))}
+
             <View className="mt-4 flex-row items-center justify-between">
               <Text variant="body" className="font-medium">
                 Make searchable (OCR)
@@ -481,6 +525,16 @@ export default function ReviewScreen() {
               {job.job.result.fileName}
               {job.job.result.fileSize ? ` · ${formatBytes(job.job.result.fileSize)}` : ''}
             </Text>
+            {job.job.result.warnings?.some((w) => w.code === 'glare') ? (
+              <View className="mt-4 w-full rounded-2xl border border-border bg-card px-3 py-2.5" accessibilityLiveRegion="polite">
+                <Text variant="body-sm">
+                  {`Glare covered text on page ${job.job.result.warnings
+                    .filter((w) => w.code === 'glare')
+                    .map((w) => w.page)
+                    .join(', ')} — reshoot at a slight angle to recover it.`}
+                </Text>
+              </View>
+            ) : null}
             <Text variant="body-sm" className="mt-4 text-center">
               Name: <Text variant="body-sm" className="font-semibold">{docName}</Text>
             </Text>

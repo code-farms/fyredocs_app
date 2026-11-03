@@ -79,11 +79,23 @@ export const normalizeOptions = (toolId: ToolId, options: ToolOptions) => {
     }
     case 'scan-to-pdf': {
       const opts = options as ScanToPdfOptions;
-      const pages = (opts.pages ?? []).map((p) => ({
-        ...(p.corners ? { corners: p.corners } : {}),
-        ...(p.rotation ? { rotation: p.rotation } : {}),
-      }));
-      const hasPageWork = pages.some((p) => 'corners' in p || 'rotation' in p);
+      const pages = (opts.pages ?? []).map((p) => {
+        // Only true flags go on the wire; job-service rejects unknown keys
+        // inside cleanup, so the shape is rebuilt rather than spread.
+        const cleanup = Object.fromEntries(
+          (['shadows', 'background', 'glare', 'fingers', 'holes', 'auto'] as const)
+            .filter((k) => p.cleanup?.[k])
+            .map((k) => [k, true]),
+        );
+        return {
+          ...(p.corners ? { corners: p.corners } : {}),
+          ...(p.rotation ? { rotation: p.rotation } : {}),
+          // edgeMids without corners would be rejected (and mean nothing).
+          ...(p.corners && p.edgeMids ? { edgeMids: p.edgeMids } : {}),
+          ...(Object.keys(cleanup).length > 0 ? { cleanup } : {}),
+        };
+      });
+      const hasPageWork = pages.some((p) => Object.keys(p).length > 0);
       const payload: Record<string, unknown> = {
         ...(opts.ocr ? { ocr: true } : {}),
         ...(opts.ocr && opts.language ? { language: opts.language } : {}),

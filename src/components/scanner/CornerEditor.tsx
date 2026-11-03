@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Image, PanResponder, View, type LayoutChangeEvent } from 'react-native';
-import Svg, { Circle, Line, Polygon } from 'react-native-svg';
+import Svg, { Circle, Line, Path, Polygon } from 'react-native-svg';
 
+import { clampMids, curvedPath, type EdgeKey, type EdgeMids } from '@/lib/scanner/curve';
 import { Quad, QuadPoint, clampQuad } from '@/lib/scanner/quad';
 import { HUD, lightColors, withAlpha } from '@/theme/colors';
 
@@ -72,6 +73,51 @@ const createCornerResponders = (
   } as Record<CornerKey, ReturnType<typeof PanResponder.create>>;
 };
 
+/** Midpoint-handle PanResponders for the curved crop — same ref pattern as
+ *  createCornerResponders (created once, reading current values via refs). */
+const createMidResponders = (
+  midsRef: React.RefObject<EdgeMids | undefined>,
+  displayRef: React.RefObject<{ x: number; y: number; w: number; h: number }>,
+  onMidsChangeRef: React.RefObject<((m: EdgeMids) => void) | undefined>,
+  dragState: React.RefObject<{ edge: EdgeKey; start: EdgeMids } | null>,
+  setActive: (key: EdgeKey | null) => void
+) => {
+  const make = (edge: EdgeKey) =>
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderGrant: () => {
+        if (!midsRef.current) return;
+        dragState.current = { edge, start: midsRef.current };
+        setActive(edge);
+      },
+      onPanResponderMove: (_evt, gesture) => {
+        const state = dragState.current;
+        const disp = displayRef.current;
+        const mids = midsRef.current;
+        if (!state || !mids || !disp.w || !disp.h) return;
+        const start = state.start[state.edge];
+        onMidsChangeRef.current?.(
+          clampMids({ ...mids, [state.edge]: { x: start.x + gesture.dx / disp.w, y: start.y + gesture.dy / disp.h } })
+        );
+      },
+      onPanResponderRelease: () => {
+        dragState.current = null;
+        setActive(null);
+      },
+      onPanResponderTerminate: () => {
+        dragState.current = null;
+        setActive(null);
+      },
+    });
+  return { top: make('top'), right: make('right'), bottom: make('bottom'), left: make('left') } as Record<
+    EdgeKey,
+    ReturnType<typeof PanResponder.create>
+  >;
+};
+
+const EDGE_KEYS: EdgeKey[] = ['top', 'right', 'bottom', 'left'];
+
 interface CornerEditorProps {
   imageUri: string;
   /** Decoded image pixel dimensions. */
@@ -79,6 +125,10 @@ interface CornerEditorProps {
   imageHeight: number;
   quad: Quad;
   onChange: (quad: Quad) => void;
+  /** Curved crop (Phase 23 §4): when set, edges draw as curves through these
+   *  midpoints and each midpoint gets its own drag handle. */
+  mids?: EdgeMids;
+  onMidsChange?: (mids: EdgeMids) => void;
 }
 
 /**
@@ -86,9 +136,9 @@ interface CornerEditorProps {
  * and a magnifier loupe while dragging. Corners stay normalized 0..1 so they
  * map directly onto the full-res upload for the backend warp.
  */
-export const CornerEditor = ({ imageUri, imageWidth, imageHeight, quad, onChange }: CornerEditorProps) => {
+export const CornerEditor = ({ imageUri, imageWidth, imageHeight, quad, onChange, mids, onMidsChange }: CornerEditorProps) => {
   const [container, setContainer] = useState({ w: 0, h: 0 });
-  const [active, setActive] = useState<CornerKey | null>(null);
+  const [active, setActive] = useState<CornerKey | EdgeKey | null>(null);
   // Mirror of the quad prop. The PanResponders below are created ONCE (see the
   // note there) and would otherwise close over the quad from their creation
   // render — so a second drag would move the corner from its original position
@@ -150,6 +200,32 @@ export const CornerEditor = ({ imageUri, imageWidth, imageHeight, quad, onChange
     createCornerResponders(quadRef, displayRef, onChangeRef, dragState, setActive)
   );
 
+  const midsRef = useRef(mids);
+  const onMidsChangeRef = useRef(onMidsChange);
+  const midDrag = useRef<{ edge: EdgeKey; start: EdgeMids } | null>(null);
+  useEffect(() => {
+    midsRef.current = mids;
+  }, [mids]);
+  useEffect(() => {
+    onMidsChangeRef.current = onMidsChange;
+  }, [onMidsChange]);
+  // Same sanctioned ref-in-callback pattern as the corner responders.
+  // eslint-disable-next-line react-hooks/refs
+  const [midResponders] = useState(() =>
+    createMidResponders(midsRef, displayRef, onMidsChangeRef, midDrag, setActive)
+  );
+  const screenQuad = useMemo(
+    () => ({ tl: toScreen(quad.tl), tr: toScreen(quad.tr), br: toScreen(quad.br), bl: toScreen(quad.bl) }),
+    [quad, toScreen]
+  );
+  const screenMids = useMemo(
+    () =>
+      mids
+        ? { top: toScreen(mids.top), right: toScreen(mids.right), bottom: toScreen(mids.bottom), left: toScreen(mids.left) }
+        : null,
+    [mids, toScreen]
+  );
+
   const screenPts = CORNERS.map((c) => ({ key: c, ...toScreen(quad[c]) }));
   const polygonPoints = screenPts.map((p) => `${p.x},${p.y}`).join(' ');
 
@@ -157,7 +233,8 @@ export const CornerEditor = ({ imageUri, imageWidth, imageHeight, quad, onChange
   // corner, positioned in the opposite half of the screen.
   const loupe = useMemo(() => {
     if (!active || !display.w) return null;
-    const p = quad[active];
+    const p = active in quad ? quad[active as CornerKey] : mids?.[active as EdgeKey];
+    if (!p) return null;
     const screen = toScreen(p);
     const top = screen.y < container.h / 2 ? container.h - LOUPE_SIZE - 24 : 24;
     return {
@@ -169,7 +246,7 @@ export const CornerEditor = ({ imageUri, imageWidth, imageHeight, quad, onChange
       imgW: display.w * LOUPE_ZOOM,
       imgH: display.h * LOUPE_ZOOM,
     };
-  }, [active, quad, display, container, toScreen]);
+  }, [active, quad, mids, display, container, toScreen]);
 
   return (
     <View className="flex-1" onLayout={onLayout}>
@@ -177,9 +254,26 @@ export const CornerEditor = ({ imageUri, imageWidth, imageHeight, quad, onChange
 
       {display.w > 0 ? (
         <Svg className="absolute inset-0" width={container.w} height={container.h}>
-          <Polygon points={polygonPoints} fill={EDGE_FILL} stroke={EDGE_COLOR} strokeWidth={2} />
-          {/* Edge midpoint ticks for orientation */}
-          {screenPts.map((p, i) => {
+          {screenMids ? (
+            <Path d={curvedPath(screenQuad, screenMids)} fill={EDGE_FILL} stroke={EDGE_COLOR} strokeWidth={2} />
+          ) : (
+            <Polygon points={polygonPoints} fill={EDGE_FILL} stroke={EDGE_COLOR} strokeWidth={2} />
+          )}
+          {screenMids
+            ? EDGE_KEYS.map((k) => (
+                <Circle
+                  key={`mid-${k}`}
+                  cx={screenMids[k].x}
+                  cy={screenMids[k].y}
+                  r={active === k ? HANDLE_R - 5 : HANDLE_R - 8}
+                  fill={EDGE_COLOR}
+                  stroke={HUD.white}
+                  strokeWidth={2}
+                />
+              ))
+            : null}
+          {/* Edge midpoint ticks for orientation (flat crop only) */}
+          {screenMids ? null : screenPts.map((p, i) => {
             const q = screenPts[(i + 1) % 4];
             return (
               <Line
@@ -220,6 +314,25 @@ export const CornerEditor = ({ imageUri, imageWidth, imageHeight, quad, onChange
                 top: p.y - HANDLE_R * 1.8,
                 width: HANDLE_R * 3.6,
                 height: HANDLE_R * 3.6,
+              }}
+            />
+          ))
+        : null}
+
+      {screenMids
+        ? EDGE_KEYS.map((k) => (
+            <View
+              key={`mh-${k}`}
+              {...midResponders[k].panHandlers}
+              accessible
+              accessibilityRole="adjustable"
+              accessibilityLabel={`${k} edge curve handle`}
+              className="absolute"
+              style={{
+                left: screenMids[k].x - HANDLE_R * 1.4,
+                top: screenMids[k].y - HANDLE_R * 1.4,
+                width: HANDLE_R * 2.8,
+                height: HANDLE_R * 2.8,
               }}
             />
           ))
