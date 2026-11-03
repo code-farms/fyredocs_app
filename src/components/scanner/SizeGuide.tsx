@@ -7,6 +7,7 @@ const PORTRAIT_ASPECTS: Record<Exclude<DocSize, 'auto'>, number> = {
   a4: Math.SQRT2, // 297/210
   letter: 279.4 / 215.9,
   id: 54 / 85.6, // ID cards are landscape
+  card: 50.8 / 88.9, // business cards too
 };
 
 /**

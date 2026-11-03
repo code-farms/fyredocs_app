@@ -87,4 +87,16 @@ describe('DetailsCard', () => {
     expect(mockCreateTag).toHaveBeenCalledWith({ name: 'Invoice' });
     expect(mockAttach).toHaveBeenCalledWith({ documentId: 'd1', tagId: 't-new' });
   });
+
+  it('flags an ID number whose format cannot be right', () => {
+    mockStored = stored({ docType: 'id_document', subtype: 'aadhaar', fields: { documentNumber: '2345 6789 0125' } });
+    renderWithQueryClient(<DetailsCard doc={doc} />);
+    expect(screen.getByText("This number doesn't match the Aadhaar format — check it against the card")).toBeOnTheScreen();
+  });
+
+  it('stays quiet for a well-formed number', () => {
+    mockStored = stored({ docType: 'id_document', subtype: 'aadhaar', fields: { documentNumber: '2345 6789 0124' } });
+    renderWithQueryClient(<DetailsCard doc={doc} />);
+    expect(screen.queryByText(/doesn't match/)).toBeNull();
+  });
 });

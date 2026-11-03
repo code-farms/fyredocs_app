@@ -7,6 +7,7 @@
  */
 
 import { isRasterStray, shouldSweep, shouldSweepThumb } from '../cachePurge';
+import { aiExportName } from '../ai/exportActions';
 import { subsetCacheName } from '../library/pageSubset';
 
 const HOUR = 60 * 60 * 1000;
@@ -23,6 +24,7 @@ describe('shouldSweep', () => {
     'Report.annotations.xfdf',
     'Report.annotations.json',
     '1754890000000_result.pdf',
+    'ai-export-1754890000000-Asha-Rao.vcf',
   ];
 
   it('boot sweeps known patterns at any age', () => {
@@ -60,6 +62,16 @@ describe('shouldSweep', () => {
     for (const name of UNKNOWN) {
       expect(shouldSweep(name, 1000 * HOUR, 'boot')).toBe(false);
       expect(shouldSweep(name, 1000 * HOUR, 'background')).toBe(false);
+    }
+  });
+
+  // AI exports carry contacts and spending: whatever aiExportName really
+  // builds must be swept, for every stem and extension.
+  it('sweeps whatever aiExportName really produces', () => {
+    for (const stem of ['Asha Rao', 'Q4 / receipts', 'ünïcode ✱', '']) {
+      for (const ext of ['vcf', 'csv'] as const) {
+        expect(shouldSweep(aiExportName(stem, ext, 1754890000000), 0, 'boot')).toBe(true);
+      }
     }
   });
 

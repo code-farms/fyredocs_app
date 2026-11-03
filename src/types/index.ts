@@ -305,7 +305,7 @@ export interface ScanPageOptions {
 export interface ScanToPdfOptions {
   ocr?: boolean;
   language?: string;
-  pageSize?: 'auto' | 'a4' | 'letter' | 'id';
+  pageSize?: 'auto' | 'a4' | 'letter' | 'id' | 'card';
   enhance?: 'none' | 'grayscale' | 'bw' | 'color-boost';
   /** Page margins — only applies with a fixed pageSize (a4/letter/id). */
   margin?: 'none' | 'small' | 'normal' | 'large';

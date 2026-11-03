@@ -24,7 +24,7 @@ import {
 import { Button } from '@/components/ui/Button';
 
 const MODE_KEY = 'fyredocs.scanner.mode';
-const SIZE_GUIDES: DocSize[] = ['auto', 'a4', 'letter', 'id'];
+const SIZE_GUIDES: DocSize[] = ['auto', 'a4', 'letter', 'id', 'card'];
 const BURST_COUNT = 3;
 
 type Mode = 'auto' | 'pro';

@@ -358,7 +358,8 @@ export default function ReviewScreen() {
                 { label: 'Auto', value: 'auto' },
                 { label: 'A4', value: 'a4' },
                 { label: 'Letter', value: 'letter' },
-                { label: 'ID card', value: 'id' },
+                { label: 'ID', value: 'id' },
+                { label: 'Card', value: 'card' },
               ]}
             />
 

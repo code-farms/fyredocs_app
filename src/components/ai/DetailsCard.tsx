@@ -9,6 +9,7 @@ import { useDocumentTagIds, useLibraryMutations, useLocalTags } from '@/hooks/us
 import { aiAvailable } from '@/lib/ai/provider';
 import { docTypeLabel, expiryWarning, fieldRows, formPairs, maskId } from '@/lib/ai/extraction';
 import { ExtractionError } from '@/lib/ai/extractRun';
+import { checkIdNumber } from '@/lib/ai/idNumbers';
 import { isFlagEnabled } from '@/lib/flags';
 import { formatRelative } from '@/lib/format';
 import { humanizeJobFailure } from '@/lib/jobErrors';
@@ -18,6 +19,7 @@ import { useColors } from '@/theme/colors';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { ExtractionActions } from '@/components/ai/ExtractionActions';
 import { Text } from '@/components/ui/Typography';
 
 /**
@@ -79,9 +81,14 @@ export const DetailsCard = ({ doc }: { doc: LocalDocument }) => {
 
   const { extraction, extractedAt } = data;
   const label = docTypeLabel(extraction);
-  const rows = fieldRows(extraction);
+  // Category renders (and is edited) in ExtractionActions.
+  const rows = fieldRows(extraction).filter((r) => r.key !== 'category');
   const pairs = formPairs(extraction);
   const expiry = expiryWarning(extraction);
+  const idCheck =
+    extraction.docType === 'id_document' && typeof extraction.fields.documentNumber === 'string'
+      ? checkIdNumber(extraction.subtype, extraction.fields.documentNumber)
+      : null;
   const suggestedName = extraction.title && extraction.title !== doc.name ? extraction.title : null;
   const typeTag = extraction.docType !== 'other' ? label : null;
   const existingTag = typeTag ? (tags.data ?? []).find((t) => t.name.toLowerCase() === typeTag.toLowerCase()) : undefined;
@@ -121,6 +128,15 @@ export const DetailsCard = ({ doc }: { doc: LocalDocument }) => {
           <AlertTriangle size={14} color={colors.destructive} />
           <Text variant="caption" style={{ color: colors.destructive }}>
             {expiry === 'expired' ? 'This document has expired' : 'Expires within 60 days'}
+          </Text>
+        </View>
+      ) : null}
+
+      {idCheck === 'invalid' ? (
+        <View className="mt-2 flex-row items-center gap-1.5">
+          <AlertTriangle size={14} color={colors.destructive} />
+          <Text variant="caption" style={{ color: colors.destructive }}>
+            {`This number doesn't match the ${label} format — check it against the card`}
           </Text>
         </View>
       ) : null}
@@ -171,13 +187,7 @@ export const DetailsCard = ({ doc }: { doc: LocalDocument }) => {
         </View>
       ) : null}
 
-      {extraction.tables.length > 0 ? (
-        <Text variant="caption" tone="muted" className="mt-3">
-          {extraction.tables.length === 1
-            ? `1 table (${extraction.tables[0].rows.length} rows)`
-            : `${extraction.tables.length} tables`}
-        </Text>
-      ) : null}
+      <ExtractionActions doc={doc} extraction={extraction} />
 
       {suggestedName || (typeTag && !alreadyTagged) ? (
         <View className="mt-3 flex-row flex-wrap gap-2">

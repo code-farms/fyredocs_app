@@ -33,7 +33,9 @@ const LIBDL_MIN_AGE_MS = 1 * HOUR_MS;
  *  carry burned-in redactions), enhanced_/blank_ (scan session bakes),
  *  image-to-pdf temp, `pages-` subsets (Phase 6 share/print page ranges —
  *  real document content, so they MUST be swept; shape owned by
- *  subsetCacheName in library/pageSubset.ts), annotation exports, and
+ *  subsetCacheName in library/pageSubset.ts), annotation exports, AI exports
+ *  (`ai-export-` vCards / expense + table CSVs — contacts and spending;
+ *  shape owned by aiExportName in ai/exportActions.ts), and
  *  downloadToCache's `<epochMs>_<name>` files (12+ digits — no user file
  *  starts that way). */
 const KNOWN_PATTERNS: RegExp[] = [
@@ -45,6 +47,7 @@ const KNOWN_PATTERNS: RegExp[] = [
   /^extract-chunk-\d+\.pdf$/,
   /^pages-\d{12,}-/,
   /\.annotations\.(xfdf|json)$/,
+  /^ai-export-\d{12,}-/,
   /^\d{12,}_/,
 ];
 

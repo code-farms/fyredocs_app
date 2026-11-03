@@ -16,7 +16,7 @@ export interface Quad {
   bl: QuadPoint;
 }
 
-export type DocSize = 'a4' | 'letter' | 'id' | 'auto';
+export type DocSize = 'a4' | 'letter' | 'id' | 'card' | 'auto';
 
 /** The full-image quad — fallback when nothing was detected. */
 export const fullImageQuad = (): Quad => ({
@@ -94,6 +94,12 @@ const DOC_ASPECTS: { size: Exclude<DocSize, 'auto'>; ratio: number }[] = [
   { size: 'letter', ratio: 279.4 / 215.9 }, // 1.294
   { size: 'a4', ratio: Math.SQRT2 }, //        1.414
   { size: 'id', ratio: 85.6 / 54 }, //         1.585
+  // US/international business card, 3.5 × 2 in (Phase 23 §5). EU 85×55
+  // cards (1.545) already fall in the ID band and build at ID-1 size, a few
+  // mm off. Indian 90×55 (1.636) sits between the bands and stays 'auto'
+  // (built at its own detected aspect) — widening tolerances to catch it
+  // would start misreading real ID cards.
+  { size: 'card', ratio: 88.9 / 50.8 }, //     1.750
 ];
 
 /** Tolerance for classifying an aspect ratio as a known document size. */
@@ -124,5 +130,6 @@ export const DOC_SIZE_LABELS: Record<DocSize, string> = {
   a4: 'A4',
   letter: 'Letter',
   id: 'ID card',
+  card: 'Business card',
   auto: 'Auto',
 };
