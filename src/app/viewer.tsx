@@ -58,6 +58,7 @@ import { ViewerPage } from '@/components/viewer/ViewerPage';
 import { ViewerSearchBar } from '@/components/viewer/ViewerSearchBar';
 import { ViewerToolbar } from '@/components/viewer/ViewerToolbar';
 import { ViewerAiSheet } from '@/components/viewer/ViewerAiSheet';
+import { PageOcrButton } from '@/components/viewer/PageOcrButton';
 import { aiAvailable } from '@/lib/ai/provider';
 import { highlightRectsFor } from '@/lib/pdf/oracle/pageHighlights';
 import type { NormalizedRect } from '@/lib/pdf/oracle/oracleMath';
@@ -920,6 +921,15 @@ export default function ViewerScreen() {
       />
 
       <BottomSheet visible={sheetOpen} onClose={() => setSheetOpen(false)} title="Reading options">
+        {docId && isPdf ? (
+          <>
+            <Text variant="caption" tone="muted" className="mb-1.5 font-medium">
+              Text
+            </Text>
+            <PageOcrButton docId={docId} pageIndex={currentPage} pageCount={pageCount} />
+            <View className="mb-4" />
+          </>
+        ) : null}
         <Text variant="caption" tone="muted" className="mb-1.5 font-medium">
           Layout
         </Text>

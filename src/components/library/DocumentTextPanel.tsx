@@ -29,6 +29,7 @@ import {
 } from '@/lib/textExtraction';
 import { clipboardAvailable, copyToClipboard } from '@/lib/clipboard';
 import { formatRelative } from '@/lib/format';
+import { looksServerCapped } from '@/lib/ocr/pageText';
 import { getPreferences } from '@/lib/preferences';
 import { toast } from '@/lib/toast';
 import { useColors } from '@/theme/colors';
@@ -189,6 +190,19 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
       upload.reset();
       toast.error("Couldn't upload the document — check your connection.");
     }
+  };
+
+  /** Recovers a capped document's missing tail: the existing resumable
+   *  chunk loop, started even under the usual page threshold. */
+  const reextractInChunks = async () => {
+    let pageCount = doc.pageCount ?? 0;
+    try {
+      if (pageCount === 0) pageCount = (await readPdfPageInfo(await readBase64File(doc.filePath))).pageCount;
+    } catch {
+      toast.error("Couldn't read this PDF's pages.");
+      return;
+    }
+    if (pageCount > 0) void runChunked(newRecord(doc.id, doc.fileSize, pageCount));
   };
 
   const cancelExtract = () => {
@@ -455,12 +469,22 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
         <Text variant="caption" tone="muted">
           {meta}
         </Text>
-        {/* Phase 19: content at/near the server's 512 KB extraction cap —
-            the missing tail is a limit, not an OCR failure. */}
-        {text.data.content.length >= 500_000 ? (
-          <Text variant="caption" tone="muted" className="mt-1">
-            Extraction is capped at 512 KB — the end of this document may be missing.
-          </Text>
+        {/* OCR text cut by the server's 512 KB cap (exact byte check — the
+            old ≥500k-CHARACTER heuristic missed Hindi, whose characters are
+            3 bytes, and flagged long text-layer/edited text that was never
+            capped). The fix is chunked re-extraction: each 25-page chunk
+            stays under the cap on its own. */}
+        {looksServerCapped(text.data.content, text.data.source) ? (
+          <View className="mt-1">
+            <Text variant="caption" tone="muted">
+              This text was capped at 512 KB — the end of the document is missing.
+            </Text>
+            {isPdf && doc.fileSize <= WRITER_MAX_BYTES ? (
+              <View className="mt-1.5 items-start">
+                <Button title="Re-extract in chunks" size="sm" variant="outline" onPress={() => void reextractInChunks()} />
+              </View>
+            ) : null}
+          </View>
         ) : null}
         <ScrollView style={{ maxHeight: 320 }} className="mt-2" nestedScrollEnabled>
           <Text variant="body-sm" selectable>

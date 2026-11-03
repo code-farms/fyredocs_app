@@ -15,6 +15,7 @@ import { Segmented } from '@/components/ui/Segmented';
 import { Text } from '@/components/ui/Typography';
 import { AskChat } from '@/components/ai/AskChat';
 import { CitedText } from '@/components/ai/CitedText';
+import { PageOcrButton } from '@/components/viewer/PageOcrButton';
 
 /**
  * The viewer's AI sheet (Phase 23 §2): page-scoped Explain / Summarize on
@@ -114,6 +115,7 @@ export const ViewerAiSheet = ({
             router.push({ pathname: '/library/[id]', params: { id: docId, tab: 'text' } });
           }}
         />
+        <PageOcrButton docId={docId} pageIndex={currentPage} pageCount={pageCount} label="Just this page" />
       </View>
     );
   } else if (tab === 'page') {
