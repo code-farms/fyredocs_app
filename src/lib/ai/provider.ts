@@ -61,6 +61,9 @@ export interface AiRequest {
   targetLang?: string;
   /** rewrite: the passage to rewrite (pages give context). */
   passage?: string;
+  /** Server-side cached document standing in for `pages` (backend adapter
+   *  fills it; callers never set it). */
+  docRef?: string;
 }
 
 export interface AiUsage {
@@ -71,7 +74,7 @@ export interface AiUsage {
 
 export type AiEvent =
   | { type: 'delta'; text: string }
-  | { type: 'done'; usage?: AiUsage }
+  | { type: 'done'; usage?: AiUsage; docRef?: string }
   | { type: 'error'; code: string; message?: string };
 
 export interface AiStream extends AsyncIterable<AiEvent> {

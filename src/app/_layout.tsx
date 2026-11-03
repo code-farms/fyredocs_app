@@ -49,10 +49,16 @@ import { PdfOracleHost } from '@/lib/pdf/oracle/PdfOracleHost';
 import { UnlockHost } from '@/components/settings/UnlockHost';
 import { ToastHost } from '@/components/ui/Toast';
 import { initLibrary } from '@/lib/library/init';
+import { createBackendProvider } from '@/lib/ai/backendProvider';
+import { registerAiProvider } from '@/lib/ai/provider';
 
 // Local library: migrate + retention sweep, off the render path. Module
 // scope (not an effect) so it runs exactly once per JS context.
 initLibrary();
+
+// AI (Phase 23): the ai-service proxy is the only provider — no key ever
+// lives on the device. Registering it is what makes aiAvailable() true.
+registerAiProvider(createBackendProvider());
 
 // Keep the native splash up until the JS animated splash takes over.
 SplashScreen.preventAutoHideAsync().catch(() => {});

@@ -21,7 +21,7 @@ export default function LibraryDocumentScreen() {
       <Stack.Screen options={{ title: '' }} />
       <DocumentDetail
         id={id ?? ''}
-        initialTab={tab === 'text' ? 'text' : 'preview'}
+        initialTab={tab === 'text' || tab === 'ai' ? tab : 'preview'}
         onTrashed={() => router.back()}
       />
     </>

@@ -42,6 +42,8 @@ const CODE_SENTENCES: Record<string, string> = {
   AI_UNAVAILABLE: 'The AI service is unavailable right now — everything else keeps working.',
   AI_QUOTA_EXCEEDED: "You've used this period's AI quota — it resets automatically.",
   AI_REQUEST_TOO_LARGE: 'That document is too large for an AI request — try fewer pages.',
+  // Normally invisible: the backend adapter resends the pages on its own.
+  AI_DOCUMENT_EXPIRED: 'The AI session for this document expired — try again.',
 };
 
 /** Reason-substring patterns, checked in order. */

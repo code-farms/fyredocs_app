@@ -22,6 +22,7 @@ import {
 import { useAuth } from '@/auth/authContext';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { backupDocument } from '@/lib/backup';
+import { aiAvailable } from '@/lib/ai/provider';
 import { isFlagEnabled } from '@/lib/flags';
 import { canOpenInViewer, openDocument } from '@/lib/openDocument';
 
@@ -59,6 +60,7 @@ import { Heading, Text } from '@/components/ui/Typography';
 import { composeEmail, mailAvailable } from '@/lib/mailer';
 import { printAvailable, printFile } from '@/lib/printing';
 import { ActionSheet } from '@/components/ui/ActionSheet';
+import { AiPanel } from '@/components/ai/AiPanel';
 import { DocumentTextPanel } from '@/components/library/DocumentTextPanel';
 import { DocumentTimeline } from '@/components/library/DocumentTimeline';
 import { PdfPreview } from '@/components/library/PdfPreview';
@@ -112,7 +114,7 @@ export const DocumentDetail = ({
   onTrashed,
 }: {
   id: string;
-  initialTab?: 'preview' | 'text';
+  initialTab?: 'preview' | 'text' | 'ai';
   /** Called after a successful move-to-trash (route pops; pane clears). */
   onTrashed?: () => void;
 }) => {
@@ -138,7 +140,11 @@ export const DocumentDetail = ({
   const [rangeOpen, setRangeOpen] = useState(false);
   const [rangeMode, setRangeMode] = useState<'share' | 'print'>('share');
   const [annotExportOpen, setAnnotExportOpen] = useState(false);
-  const [view, setView] = useState<'preview' | 'text'>(initialTab);
+  // AI tab: capability (a real provider registered) AND the kill switch.
+  const showAi = aiAvailable() && isFlagEnabled('aiReading');
+  const [view, setView] = useState<'preview' | 'text' | 'ai'>(
+    initialTab === 'ai' && !showAi ? 'preview' : initialTab
+  );
 
   // Opening counts as "recent" — once per mounted document.
   const touchedRef = useRef(false);
@@ -354,8 +360,9 @@ export const DocumentDetail = ({
       <View className="mb-3">
         <Segmented
           options={[
-            { label: 'Preview', value: 'preview' },
-            { label: 'Text', value: 'text' },
+            { label: 'Preview', value: 'preview' as const },
+            { label: 'Text', value: 'text' as const },
+            ...(showAi ? [{ label: 'AI', value: 'ai' as const }] : []),
           ]}
           value={view}
           onChange={setView}
@@ -436,6 +443,8 @@ export const DocumentDetail = ({
             </View>
           ) : null}
         </>
+      ) : view === 'ai' ? (
+        <AiPanel doc={document} onNeedText={() => setView('text')} />
       ) : (
         <DocumentTextPanel doc={document} />
       )}

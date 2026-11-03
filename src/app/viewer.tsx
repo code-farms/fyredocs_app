@@ -87,7 +87,9 @@ type Status = 'loading' | 'ready' | 'locked' | 'unavailable' | 'error';
 
 export default function ViewerScreen() {
   const router = useRouter();
-  const { docId } = useLocalSearchParams<{ docId: string }>();
+  // `page` (0-based) opens at a specific page — AI citation links (Phase 23);
+  // without it the reader resumes at the last-read page.
+  const { docId, page: pageParam } = useLocalSearchParams<{ docId: string; page?: string }>();
   const colors = useColors();
   const { colorScheme } = useColorScheme();
   const window = useWindowDimensions();
@@ -182,7 +184,8 @@ export default function ViewerScreen() {
       if (!touchedRef.current) {
         touchedRef.current = true;
         mut.touchLastOpened.mutate(data.id);
-        resumeRef.current = data.lastReadPage ?? 0;
+        const requested = pageParam !== undefined ? parseInt(pageParam, 10) : NaN;
+        resumeRef.current = Number.isFinite(requested) && requested >= 0 ? requested : (data.lastReadPage ?? 0);
       }
       const abs = toAbsoluteUri(data.filePath);
       absUriRef.current = abs;
