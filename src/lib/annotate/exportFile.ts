@@ -38,7 +38,9 @@ export const collectAnnotationsForExport = async (
   if (Object.keys(drafts).length > 0) return drafts;
   if (doc.fileType !== 'pdf' || doc.fileSize > WRITER_MAX_BYTES) return {};
   try {
-    return await readAnnotationsFromPdf(await readBase64File(doc.filePath));
+    // Same source as the editor (own marks only), so export → import can't
+    // reintroduce copies of other apps' annotations.
+    return await readAnnotationsFromPdf(await readBase64File(doc.filePath), { includeForeign: false });
   } catch {
     return {};
   }

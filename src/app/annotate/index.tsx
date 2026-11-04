@@ -175,7 +175,9 @@ export default function AnnotateIndexScreen() {
       }
       if (data.fileType !== 'pdf' || data.fileSize > WRITER_MAX_BYTES) return;
       try {
-        const fromPdf = await readAnnotationsFromPdf(await readBase64File(data.filePath));
+        // Own marks only: foreign ones stay in the file untouched (re-saving
+        // reverse-mapped copies would duplicate them — pdfAnnotsRead.ts).
+        const fromPdf = await readAnnotationsFromPdf(await readBase64File(data.filePath), { includeForeign: false });
         if (Object.keys(fromPdf).length > 0) session.seedAnnotations(fromPdf);
       } catch {
         // Unreadable/exotic PDF — start with a clean slate.
