@@ -19,6 +19,7 @@ import { pdfRasterAvailable, releasePage, renderPdfPage } from '@/lib/pdf/raster
 
 import { decodeExtraction, decodeExtractionBlob, encodeExtractionBlob, type Extraction } from './extraction';
 import { selectPages } from './request';
+import { pushExtractionIfSynced } from '@/lib/backup';
 
 const IMAGE_TYPES = new Set(['jpg', 'jpeg', 'png', 'webp']);
 
@@ -62,8 +63,12 @@ export const requestExtraction = async (text: string | null, images: string[]): 
   return result;
 };
 
-export const saveExtraction = (docId: string, e: Extraction): Promise<void> =>
-  upsertExtractionRow(docId, e.docType, encodeExtractionBlob(e));
+export const saveExtraction = async (docId: string, e: Extraction): Promise<void> => {
+  await upsertExtractionRow(docId, e.docType, encodeExtractionBlob(e));
+  // Already backed up → keep the server copy current (web expense CSV). Fire-
+  // and-forget: the local save is what the caller waits for.
+  void pushExtractionIfSynced(docId);
+};
 
 export const loadExtraction = async (docId: string): Promise<{ extraction: Extraction; extractedAt: number } | null> => {
   const row = await getExtractionRow(docId);

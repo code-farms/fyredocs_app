@@ -144,6 +144,12 @@ export interface CreateDocumentInput {
   storagePath?: string;
   status?: DocumentStatus;
   metadata?: Record<string, unknown>;
+  /** AI fields carried by backup (document-service migration 00004). The server
+   *  refuses `extraction` for id_document — send docType only. */
+  docType?: string;
+  extraction?: unknown;
+  /** 16-hex text fingerprint (lib/dedupe/simhash.ts). */
+  simhash?: string;
 }
 
 export const createDocument = (input: CreateDocumentInput): Promise<ApiDocument> =>
@@ -166,6 +172,8 @@ export interface UpdateDocumentInput {
   metadata?: Record<string, unknown>;
   /** Move scope: an org id, or "" for personal. */
   organizationId?: string;
+  /** 16-hex text fingerprint; "" clears it. */
+  simhash?: string;
 }
 
 export const updateDocument = (id: string, patch: UpdateDocumentInput, orgId?: string): Promise<ApiDocument> =>
@@ -246,3 +254,12 @@ export const bulkRegisterDocuments = async (inputs: CreateDocumentInput[]): Prom
   }
   return ok;
 };
+
+/** PUT /api/documents/:id/extraction — the server copy of a document's AI
+ *  details (web expense CSV). id_document goes as docType only: ID values are
+ *  never stored server-side, and the server refuses them. */
+export const saveDocumentExtraction = (id: string, docType: string, extraction: unknown, orgId?: string): Promise<void> =>
+  apiJson(`/api/documents/${id}/extraction${orgQuery(orgId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(docType === 'id_document' ? { docType } : { docType, extraction }),
+  }).then(() => undefined);

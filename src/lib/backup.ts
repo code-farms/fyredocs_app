@@ -17,7 +17,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import type { PickedFile } from '@/types';
 import { registerBackup } from '@/api/backupApi';
-import { createDocument, updateDocument } from '@/api/documentsApi';
+import { ApiHttpError } from '@/api/client';
+import { createDocument, saveDocumentExtraction, updateDocument } from '@/api/documentsApi';
+import { decodeExtractionBlob, type Extraction } from '@/lib/ai/extraction';
+import { simhash } from '@/lib/dedupe/simhash';
 import { toAbsoluteUri } from '@/lib/library/files';
 import * as store from '@/lib/library/store';
 import type { LocalDocument } from '@/lib/library/types';
@@ -47,11 +50,74 @@ export const getLastBackupAt = async (): Promise<number> => {
 const setLastBackupAt = (): Promise<void> =>
   AsyncStorage.setItem(LAST_BACKUP_KEY, String(Date.now())).catch(() => {});
 
-/** Backs up one document; returns its server id. Re-syncs name-only when a
- *  server twin already exists. */
+/** The AI fields a backup carries so the web sees them (web roadmap D3):
+ *  the saved extraction (type only for id_document — ID values never leave
+ *  the device) and the text SimHash for cross-device duplicate matching. */
+export interface AiBackupFields {
+  docType?: string;
+  extraction?: Extraction;
+  simhash?: string;
+}
+
+/** PURE: stored extraction row + stored text → the fields to send. */
+export const aiFieldsFor = (
+  row: { docType: string; data: string } | null,
+  text: string | null
+): AiBackupFields => {
+  const out: AiBackupFields = {};
+  const extraction = row ? decodeExtractionBlob(row.data) : null;
+  if (extraction) {
+    out.docType = extraction.docType;
+    if (extraction.docType !== 'id_document') out.extraction = extraction;
+  }
+  const fp = text ? simhash(text) : null;
+  if (fp) out.simhash = fp;
+  return out;
+};
+
+/** Never throws: a broken local row only means fewer fields are sent. */
+const loadAiFields = async (docId: string): Promise<AiBackupFields> => {
+  const [row, text] = await Promise.all([
+    store.getExtractionRow(docId).catch(() => null),
+    store.getDocumentText(docId).catch(() => null),
+  ]);
+  return aiFieldsFor(row, text?.content ?? null);
+};
+
+/** Updates an existing server twin's AI fields. Best-effort: a failure here
+ *  must never fail the backup or the extraction that triggered it. */
+const pushAiFields = async (serverId: string, fields: AiBackupFields, orgId?: string): Promise<void> => {
+  try {
+    if (fields.docType) await saveDocumentExtraction(serverId, fields.docType, fields.extraction, orgId);
+    if (fields.simhash) await updateDocument(serverId, { simhash: fields.simhash }, orgId);
+  } catch {
+    // Next backup or extraction retries.
+  }
+};
+
+/**
+ * Sends a document's AI details to its server copy right after they change
+ * (extraction writes deliberately don't mark the document for backup, so a
+ * receipt detected after its first backup would otherwise never reach the
+ * web expense CSV). No server copy yet → nothing to do; backup carries it.
+ */
+export const pushExtractionIfSynced = async (docId: string): Promise<void> => {
+  try {
+    const doc = await store.getDocument(docId);
+    if (!doc?.serverId) return;
+    await pushAiFields(doc.serverId, await loadAiFields(docId), doc.orgId);
+  } catch {
+    // Best-effort by contract.
+  }
+};
+
+/** Backs up one document; returns its server id. Re-syncs the name (and the
+ *  AI fields) when a server twin already exists. */
 export const backupDocument = async (doc: LocalDocument, uploadAll: UploadFn): Promise<string> => {
+  const ai = await loadAiFields(doc.id);
   if (doc.serverId) {
     await updateDocument(doc.serverId, { name: doc.name }, doc.orgId);
+    await pushAiFields(doc.serverId, ai, doc.orgId);
     await store.markSynced(doc.id);
     return doc.serverId;
   }
@@ -64,15 +130,25 @@ export const backupDocument = async (doc: LocalDocument, uploadAll: UploadFn): P
   };
   const [uploadId] = await uploadAll([picked]);
   const backup = await registerBackup(uploadId, picked.name);
-  const serverDoc = await createDocument({
+  const base = {
     name: doc.name,
     fileType: doc.fileType,
     mimeType: backup.contentType,
     fileSize: backup.fileSize,
     storagePath: backup.storageKey,
-    status: 'ready',
+    status: 'ready' as const,
     metadata: { localId: doc.id, backedUpAt: new Date().toISOString() },
-  });
+  };
+  let serverDoc;
+  try {
+    serverDoc = await createDocument({ ...base, ...ai });
+  } catch (err) {
+    // The AI fields are a bonus: if the server rejects them (an oversized
+    // extraction, an older server), the bytes must still get backed up.
+    const hadAi = Object.keys(ai).length > 0;
+    if (!(hadAi && err instanceof ApiHttpError && err.status === 400)) throw err;
+    serverDoc = await createDocument(base);
+  }
   await store.updateServerLink(doc.id, serverDoc.id);
   await store.markSynced(doc.id);
   return serverDoc.id;

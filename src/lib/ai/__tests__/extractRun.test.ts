@@ -4,7 +4,8 @@ import { ExtractionError, requestExtraction } from '../extractRun';
 // jest.mock calls are hoisted above the import by babel-jest.
 const mockPost = jest.fn();
 jest.mock('@/api/aiApi', () => ({ postExtract: (b: unknown) => mockPost(b) }));
-jest.mock('@/lib/library/store', () => ({}));
+jest.mock('@/lib/library/store', () => ({ upsertExtractionRow: jest.fn(async () => undefined) }));
+jest.mock('@/lib/backup', () => ({ pushExtractionIfSynced: jest.fn(async () => undefined) }));
 jest.mock('@/lib/library/files', () => ({ toAbsoluteUri: (p: string) => p }));
 jest.mock('@/lib/pdf/imageInput', () => ({ imageDataUrlForAi: jest.fn(), AI_IMAGE_MAX_EDGE: 1600 }));
 jest.mock('@/lib/pdf/raster', () => ({ pdfRasterAvailable: false }));
@@ -40,5 +41,16 @@ describe('requestExtraction', () => {
   it('treats an undecodable reply as unavailable', async () => {
     mockPost.mockResolvedValue('nonsense');
     await expect(requestExtraction('x', [])).rejects.toMatchObject({ code: 'AI_UNAVAILABLE' });
+  });
+});
+
+describe('saveExtraction', () => {
+  it('stores locally, then pushes to the server copy in the background', async () => {
+    const { saveExtraction } = jest.requireActual('../extractRun') as typeof import('../extractRun');
+    const upsert = jest.requireMock('@/lib/library/store').upsertExtractionRow as jest.Mock;
+    const push = jest.requireMock('@/lib/backup').pushExtractionIfSynced as jest.Mock;
+    await saveExtraction('doc-1', { docType: 'receipt', confidence: 1, title: 'T', fields: {}, tables: [] } as never);
+    expect(upsert).toHaveBeenCalledWith('doc-1', 'receipt', expect.any(String));
+    expect(push).toHaveBeenCalledWith('doc-1');
   });
 });
