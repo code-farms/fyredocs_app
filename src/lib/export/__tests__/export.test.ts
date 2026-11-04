@@ -38,7 +38,7 @@ describe('csv', () => {
 describe('vcard', () => {
   it('builds a 3.0 card with escaped, structured fields', () => {
     const v = buildVCard({ name: 'Asha Rao', company: 'Acme; Inc', emails: ['a@acme.io'], phones: ['+919876543210'], website: 'https://acme.io' });
-    expect(v).toContain('BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Asha Rao\r\nN:Rao;Asha;;;\r\nORG:Acme\; Inc');
+    expect(v).toContain('BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Asha Rao\r\nN:Rao;Asha;;;\r\nORG:Acme\\; Inc');
     expect(v).toContain('EMAIL;TYPE=INTERNET:a@acme.io');
     expect(v).toContain('TEL;TYPE=WORK,VOICE:+919876543210');
     expect(v.endsWith('END:VCARD\r\n')).toBe(true);
@@ -50,7 +50,7 @@ describe('vcard', () => {
   });
 
   it('escapes and folds long lines at 75 octets, multi-byte safe', () => {
-    expect(escapeVCard('a,b;c\\d\ne')).toBe('a\\,b\;c\\\\d\\ne');
+    expect(escapeVCard('a,b;c\\d\ne')).toBe('a\\,b\\;c\\\\d\\ne');
     const folded = foldLine(`ADR:${'अ'.repeat(40)}`);
     for (const line of folded.split('\r\n')) expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75);
     expect(folded.split('\r\n').slice(1).every((l) => l.startsWith(' '))).toBe(true);

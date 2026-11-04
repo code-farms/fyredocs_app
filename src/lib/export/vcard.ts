@@ -18,7 +18,7 @@ export interface CardContact {
 }
 
 export const escapeVCard = (s: string): string =>
-  s.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\;');
+  s.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
 
 /** Fold to ≤75 UTF-8 octets per physical line; continuations start with a space. */
 export const foldLine = (line: string): string => {
