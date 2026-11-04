@@ -127,7 +127,7 @@ export const useJob = ({
             });
             // Phase 19: every consumer gets a human sentence, never the raw
             // worker string — see jobErrors.ts for the code/reason table.
-            onError?.(humanizeJobFailure(mappedJob.error?.code, mappedJob.error?.message));
+            onError?.(humanizeJobFailure(mappedJob.error?.code, mappedJob.error?.message, toolId));
             return;
           }
           attemptsRef.current = 0;

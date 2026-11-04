@@ -21,6 +21,29 @@
 const PASSWORD_SENTENCE =
   "That password didn't unlock it — check it and try again.";
 
+/**
+ * The worker's fixed failure sentences — NOTE: mirrors friendlyMessage in
+ * fyredocs_backend/<worker service>/internal/worker/worker.go. A worker failure_reason is
+ * ALWAYS one of these, so they pass through verbatim: running them through
+ * REASON_PATTERNS turned every conversion failure into the password sentence,
+ * because CONVERSION_FAILED's copy mentions "password-protected".
+ */
+const BACKEND_CONVERSION_FAILED =
+  "We couldn't process this file. It may be corrupted, password-protected, or in an unsupported format. Please try a different file.";
+const BACKEND_SENTENCES = new Set([
+  BACKEND_CONVERSION_FAILED,
+  'This file took too long to process. Please try again, or use a smaller file.',
+  "This operation isn't supported for this file.",
+  'Something went wrong while processing your file. Please try again.',
+]);
+
+/** Tools whose CONVERSION_FAILED is, in practice, a password that didn't work. */
+const PASSWORD_TOOLS = new Set(['unlock-pdf']);
+
+/** True when the worker reported a generic processing failure (not a timeout). */
+export const isConversionFailure = (reason: string | undefined): boolean =>
+  reason?.trim() === BACKEND_CONVERSION_FAILED;
+
 /** Code → sentence. Old + new literals deliberately share entries. */
 const CODE_SENTENCES: Record<string, string> = {
   INVALID_INPUT: 'The request was invalid — check the options and try again.',
@@ -31,6 +54,8 @@ const CODE_SENTENCES: Record<string, string> = {
   TOO_MANY_FILES: 'Too many files for one job — split them up and try again.',
   NOT_FOUND: "The job or file couldn't be found — it may have expired.",
   UPSTREAM_UNAVAILABLE: 'A processing service is unreachable right now — try again in a moment.',
+  SERVICE_UNAVAILABLE: 'A processing service is unreachable right now — try again in a moment.',
+  RATE_LIMIT_EXCEEDED: "You're going a bit fast — wait a moment and try again.",
   AUTH_UNAUTHORIZED: 'You need to sign in again to do that.',
   UNAUTHORIZED: 'You need to sign in again to do that.',
   AUTH_TOKEN_EXPIRED: 'Your session expired — sign in again.',
@@ -64,11 +89,18 @@ const readsLikeASentence = (reason: string): boolean =>
 
 export const humanizeJobFailure = (
   code: string | undefined,
-  reason: string | undefined
+  reason: string | undefined,
+  toolId?: string
 ): string => {
   const known = code ? CODE_SENTENCES[code.toUpperCase()] : undefined;
   if (known) return known;
   if (reason) {
+    const trimmed = reason.trim();
+    if (BACKEND_SENTENCES.has(trimmed)) {
+      return trimmed === BACKEND_CONVERSION_FAILED && toolId && PASSWORD_TOOLS.has(toolId)
+        ? PASSWORD_SENTENCE
+        : trimmed;
+    }
     for (const [pattern, sentence] of REASON_PATTERNS) {
       if (pattern.test(reason)) return sentence;
     }

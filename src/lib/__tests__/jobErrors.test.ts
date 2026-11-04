@@ -6,7 +6,7 @@
  * the user verbatim.
  */
 
-import { humanizeJobFailure } from '../jobErrors';
+import { humanizeJobFailure, isConversionFailure } from '../jobErrors';
 
 describe('code table', () => {
   it('maps old and new literals to the same sentence', () => {
@@ -76,5 +76,27 @@ describe('fallbacks', () => {
 
   it('generic when nothing is known', () => {
     expect(humanizeJobFailure(undefined, undefined)).toBe('The job failed to complete — try again.');
+  });
+});
+
+describe('backend worker sentences', () => {
+  const conversion =
+    "We couldn't process this file. It may be corrupted, password-protected, or in an unsupported format. Please try a different file.";
+
+  it('pass through verbatim instead of matching the password pattern', () => {
+    expect(humanizeJobFailure('FAILED', conversion, 'word-to-pdf')).toBe(conversion);
+    expect(humanizeJobFailure(undefined, conversion)).toBe(conversion);
+  });
+
+  it('become the password sentence only for unlock-pdf', () => {
+    expect(humanizeJobFailure(undefined, conversion, 'unlock-pdf')).toBe(
+      humanizeJobFailure(undefined, 'invalid password')
+    );
+  });
+
+  it('flags conversion failures (not timeouts) for the Repair suggestion', () => {
+    expect(isConversionFailure(conversion)).toBe(true);
+    expect(isConversionFailure('This file took too long to process. Please try again, or use a smaller file.')).toBe(false);
+    expect(isConversionFailure(undefined)).toBe(false);
   });
 });
