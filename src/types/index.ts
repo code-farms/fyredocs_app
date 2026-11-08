@@ -120,7 +120,9 @@ export interface ToolDefinition {
   acceptedFileTypes: string[];
   maxFiles: number;
   minFiles: number;
-  maxFileSize: number; // in bytes
+  /** Per-file cap set by the TOOL itself, in bytes (e.g. image tools: 20 MB).
+   *  Absent = no tool cap; the user's plan limits apply (src/lib/uploadLimits.ts). */
+  maxFileSize?: number;
   route: string;
   navGroup: ToolNavGroup;
   navLabel?: string;

@@ -14,9 +14,24 @@ export type AuthUser = {
   image?: string;
   role?: string;
   planName?: string;
+  /** The plan's upload limits, sent with every user payload. Absent on an
+   *  older server — callers fall back to the public /auth/plans list. */
+  planLimits?: PlanLimits;
   scope?: string[] | string;
   [key: string]: unknown;
 };
+
+/** Upload limits of one plan, as the backend enforces them (MB = 1024*1024). */
+export type PlanLimits = {
+  name: string;
+  maxFileSizeMb: number;
+  maxFilesPerJob: number;
+  maxJobInputMb: number;
+  retentionDays: number;
+};
+
+/** A row of the public GET /auth/plans list. */
+export type Plan = PlanLimits & { id?: string | number; createdAt?: string };
 
 export type AuthCredentials = { email: string; password: string };
 
@@ -85,7 +100,30 @@ const normalizeUser = (data: AuthResponse): AuthUser | null => {
     image: raw.image as string | undefined,
     role: raw.role as string | undefined,
     planName: raw.planName as string | undefined,
+    planLimits: normalizePlanLimits(raw.planLimits),
     scope: raw.scope as string[] | string | undefined,
+  };
+};
+
+const positiveNumber = (v: unknown): number | null => {
+  const n = typeof v === 'string' ? Number(v) : v;
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null;
+};
+
+/** Raw plan object → PlanLimits, or undefined when any limit is missing. */
+export const normalizePlanLimits = (raw: unknown): PlanLimits | undefined => {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  const maxFileSizeMb = positiveNumber(r.maxFileSizeMb);
+  const maxFilesPerJob = positiveNumber(r.maxFilesPerJob);
+  const maxJobInputMb = positiveNumber(r.maxJobInputMb);
+  if (maxFileSizeMb === null || maxFilesPerJob === null || maxJobInputMb === null) return undefined;
+  return {
+    name: typeof r.name === 'string' ? r.name : '',
+    maxFileSizeMb,
+    maxFilesPerJob,
+    maxJobInputMb,
+    retentionDays: positiveNumber(r.retentionDays) ?? 0,
   };
 };
 
@@ -148,4 +186,18 @@ export const forgotPassword = (email: string) =>
 
 export const logout = async () => {
   await authRequest('/auth/logout', { method: 'POST' });
+};
+
+/** Public plan list (GET /auth/plans, no login). Malformed rows are dropped. */
+export const getPlans = async (): Promise<Plan[]> => {
+  const data = await authRequest('/auth/plans', { method: 'GET' });
+  const nested = data?.data as Record<string, unknown> | undefined;
+  const rows = (nested?.plans ?? data?.plans) as unknown;
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((row) => {
+    const limits = normalizePlanLimits(row);
+    if (!limits || !limits.name) return [];
+    const r = row as Record<string, unknown>;
+    return [{ ...limits, id: r.id as string | number | undefined, createdAt: r.createdAt as string | undefined }];
+  });
 };

@@ -24,7 +24,8 @@ import { normalizeImageForEmbed } from '@/lib/pdf/imageInput';
 import { buildPdfFromImages, type NormalizedImage } from '@/lib/pdf/writer';
 import { getPreferences } from '@/lib/preferences';
 import { resolveDefaultOptions } from '@/lib/toolDefaults';
-import { captureImage, isImageTool, pickDocuments, pickImages } from '@/lib/filePicker';
+import { admitPickedFiles, captureImage, isImageTool, pickDocuments, pickImages } from '@/lib/filePicker';
+import { formatMb, maxFileBytes, maxFilesPerJob } from '@/lib/uploadLimits';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { useJob } from '@/hooks/useJob';
 import { downloadAndShare } from '@/lib/download';
@@ -54,7 +55,7 @@ export default function ToolScreen() {
   const router = useRouter();
   const colors = useColors();
   const queryClient = useQueryClient();
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, planLimits } = useAuth();
   const { activeOrgId } = useActiveOrg();
   const tool = getToolById(toolId as ToolId);
 
@@ -104,11 +105,13 @@ export default function ToolScreen() {
       size: doc.fileSize,
       mimeType: doc.mimeType ?? 'application/pdf',
     };
+    // Same plan limits as a manual pick — an oversize document is refused here.
+    if (admitPickedFiles({ limits: planLimits, tool, existing: [], incoming: [picked] }).length === 0) return;
     // Deferred a tick so the seed doesn't cascade into the mount render
     // (scanner/index.tsx precedent for the set-state-in-effect rule).
     const t = setTimeout(() => setFiles((prev) => (prev.length > 0 ? prev : [picked])), 0);
     return () => clearTimeout(t);
-  }, [docId, tool, preload.isLoading, preload.data]);
+  }, [docId, tool, preload.isLoading, preload.data, planLimits]);
 
   const accent = useMemo(
     () => (tool ? colors.category[getNavGroupMeta(tool.navGroup).categoryKey] : colors.primary),
@@ -125,24 +128,37 @@ export default function ToolScreen() {
 
   const stepIndex = phase === 'complete' ? 2 : phase === 'uploading' || phase === 'processing' ? 1 : 0;
 
+  // Effective limits: the user's plan, narrowed by the tool's own caps.
+  const fileCountLimit = maxFilesPerJob(planLimits, tool);
+  const fileSizeLimit = maxFileBytes(planLimits, tool);
+
+  // Every pick goes through the plan limits: an over-limit selection raises
+  // an Alert naming the limit and adds nothing (never a silent slice).
+  const admit = (incoming: PickedFile[]) => {
+    const accepted = admitPickedFiles({ limits: planLimits, tool, existing: files, incoming });
+    if (accepted.length) setFiles((prev) => [...prev, ...accepted]);
+  };
+
   const addFiles = async () => {
+    let picked: PickedFile[];
     try {
-      const picked = isImageTool(tool) ? await pickImages(tool) : await pickDocuments(tool);
-      if (picked.length === 0) return;
-      setFiles((prev) => [...prev, ...picked].slice(0, tool.maxFiles));
+      picked = isImageTool(tool)
+        ? await pickImages(tool, Math.max(fileCountLimit - files.length, 1))
+        : await pickDocuments(tool);
     } catch {
       Alert.alert('Could not open picker', 'Please try again.');
+      return;
     }
+    admit(picked);
   };
 
   const addFromCamera = async () => {
-    const shot = await captureImage();
-    if (shot.length) setFiles((prev) => [...prev, ...shot].slice(0, tool.maxFiles));
+    admit(await captureImage());
   };
 
   const removeFile = (uri: string) => setFiles((prev) => prev.filter((f) => f.uri !== uri));
 
-  const canProceed = files.length >= tool.minFiles && files.length <= tool.maxFiles && !tool.bespoke;
+  const canProceed = files.length >= tool.minFiles && files.length <= fileCountLimit && !tool.bespoke;
 
   /**
    * Phase 14: builds image-to-pdf ON-DEVICE (pdf-lib) — offline, no upload.
@@ -340,7 +356,7 @@ export default function ToolScreen() {
               </View>
             ))}
 
-            {files.length < tool.maxFiles && (
+            {files.length < fileCountLimit && (
               <Pressable
                 onPress={addFiles}
                 accessibilityRole="button"
@@ -354,14 +370,14 @@ export default function ToolScreen() {
                   {isImageTool(tool) ? 'Choose photos' : 'Choose files'}
                 </Text>
                 <Text className="mt-0.5 text-xs text-muted-foreground">
-                  {tool.minFiles === tool.maxFiles
+                  {tool.minFiles >= fileCountLimit
                     ? `${tool.minFiles} file${tool.minFiles > 1 ? 's' : ''}`
-                    : `${tool.minFiles}–${tool.maxFiles} files`}{' '}
-                  · up to {formatBytes(tool.maxFileSize)} each
+                    : `${tool.minFiles}–${fileCountLimit} files`}{' '}
+                  · up to {formatMb(fileSizeLimit)} each
                 </Text>
               </Pressable>
             )}
-            {isImageTool(tool) && files.length < tool.maxFiles && (
+            {isImageTool(tool) && files.length < fileCountLimit && (
               <Pressable
                 onPress={addFromCamera}
                 accessibilityRole="button"

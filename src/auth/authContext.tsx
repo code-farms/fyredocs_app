@@ -46,13 +46,19 @@ import {
   AuthUser,
   getMe,
   login,
+  type PlanLimits,
   logout,
   refreshSession,
   signup,
 } from '@/api/authClient';
 import { onUnauthorized } from '@/api/client';
+import { usePlans } from '@/hooks/usePlans';
 import { SERVER_EVENTS } from '@/lib/activity/events';
 import { trackActivity } from '@/lib/activity/track';
+import { resolvePlanLimits } from '@/lib/uploadLimits';
+
+/** Plan name of a signed-out session — the backend's guest plan. */
+export const GUEST_PLAN = 'guest';
 
 type AuthContextValue = {
   isAuthenticated: boolean;
@@ -60,6 +66,9 @@ type AuthContextValue = {
   user: AuthUser | null;
   role: string | null;
   plan: string;
+  /** Upload limits in force for this session: user.planLimits, else the
+   *  matching /auth/plans row, else the static guest fallback until it loads. */
+  planLimits: PlanLimits;
   login: (credentials: AuthCredentials) => Promise<AuthUser | null>;
   signup: (credentials: AuthSignupCredentials) => Promise<AuthUser | null>;
   logout: () => Promise<void>;
@@ -71,7 +80,7 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [role, setRole] = useState<string | null>(null);
-  const [plan, setPlan] = useState<string>('anonymous');
+  const [plan, setPlan] = useState<string>(GUEST_PLAN);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -138,7 +147,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const clearAuth = useCallback(() => {
     setUser(null);
     setRole(null);
-    setPlan('anonymous');
+    setPlan(GUEST_PLAN);
     setIsAuthenticated(false);
     clearRefreshTimer();
   }, [clearRefreshTimer]);
@@ -260,6 +269,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [clearAuth]);
 
+  // The public plan list is only needed when the user payload has no limits.
+  const userPlanLimits = user?.planLimits;
+  const plans = usePlans(!userPlanLimits);
+  const planLimits = useMemo(
+    () => resolvePlanLimits(userPlanLimits, plans.data, plan),
+    [userPlanLimits, plans.data, plan]
+  );
+
   const value = useMemo(
     () => ({
       isAuthenticated,
@@ -267,12 +284,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       user,
       role,
       plan,
+      planLimits,
       login: handleLogin,
       signup: handleSignup,
       logout: handleLogout,
       refresh: syncUser,
     }),
-    [handleLogin, handleLogout, handleSignup, isAuthenticated, isLoading, role, user, plan, syncUser]
+    [handleLogin, handleLogout, handleSignup, isAuthenticated, isLoading, role, user, plan, planLimits, syncUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -24,6 +24,12 @@ describe('code table', () => {
     );
   });
 
+  it('maps JOB_TOO_LARGE apart from FILE_TOO_LARGE', () => {
+    const job = humanizeJobFailure('JOB_TOO_LARGE', undefined);
+    expect(job).toMatch(/too large for one job/);
+    expect(job).not.toBe(humanizeJobFailure('FILE_TOO_LARGE', undefined));
+  });
+
   it('keeps the AI trio distinct — never a generic toast', () => {
     const trio = [
       humanizeJobFailure('AI_UNAVAILABLE', undefined),
