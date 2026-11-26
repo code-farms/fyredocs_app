@@ -8,23 +8,24 @@
  *   job total ≤ plan.maxJobInputMb (existing + new)                            → JOB_TOO_LARGE
  *
  * Plan numbers come from the server (user.planLimits, else GET /auth/plans).
- * The only hardcoded plan is GUEST_FALLBACK_LIMITS, used until /auth/plans
- * loads. MB is binary (1024 * 1024), matching the backend's comparison.
+ * The only fallback is GUEST_FALLBACK_LIMITS (numbers in src/config/planLimits.ts),
+ * used until /auth/plans loads. MB is binary (1024 * 1024), matching the backend's comparison.
  *
  * PURE — no React, no network — so it is table-tested in isolation.
  */
 import type { PlanLimits } from '@/api/authClient';
 import type { PickedFile, ToolDefinition } from '@/types';
+import { PLAN_LIMIT_FALLBACKS } from '@/config/planLimits';
 
 export const MB = 1024 * 1024;
 
-/** Guest limits used ONLY until /auth/plans answers. */
+/** Guest limits used ONLY until /auth/plans answers (values: src/config/planLimits.ts). */
 export const GUEST_FALLBACK_LIMITS: PlanLimits = {
   name: 'guest',
-  maxFileSizeMb: 20,
-  maxFilesPerJob: 5,
-  maxJobInputMb: 100,
-  retentionDays: 0,
+  maxFileSizeMb: PLAN_LIMIT_FALLBACKS.guest.maxFileSizeMb,
+  maxFilesPerJob: PLAN_LIMIT_FALLBACKS.guest.maxFilesPerJob,
+  maxJobInputMb: PLAN_LIMIT_FALLBACKS.guest.maxJobInputMb,
+  retentionDays: PLAN_LIMIT_FALLBACKS.guest.retentionDays,
 };
 
 export type UploadLimitReason = 'fileSize' | 'fileCount' | 'jobTotal';
