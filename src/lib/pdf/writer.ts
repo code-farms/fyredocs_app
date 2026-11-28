@@ -206,6 +206,20 @@ export const extractPageRange = async (
   return dst.save();
 };
 
+/**
+ * Joins whole PDFs in order into one (the OCR'd parts of a split scan). Pages
+ * are copied as-is, so each part's invisible OCR text layer comes along.
+ */
+export const mergePdfBytes = async (parts: (Uint8Array | string)[]): Promise<Uint8Array> => {
+  const dst = await PDFDocument.create();
+  for (const bytes of parts) {
+    const src = await PDFDocument.load(bytes, { ignoreEncryption: true, updateMetadata: false });
+    const copied = await dst.copyPages(src, src.getPageIndices());
+    for (const page of copied) dst.addPage(page);
+  }
+  return dst.save();
+};
+
 /** On-device image-to-pdf options — deliberately its OWN shape: the backend
  *  page-size enum (auto/a4/letter/id) must not change, and `legal`,
  *  orientation and quality exist only on this path. */

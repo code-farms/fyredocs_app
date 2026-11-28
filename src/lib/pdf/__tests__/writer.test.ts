@@ -23,6 +23,7 @@ import {
   buildPdfFromImages,
   computeImagePlacement,
   extractPageRange,
+  mergePdfBytes,
   readPdfPageInfo,
   type NormalizedImage,
 } from '../writer';
@@ -308,5 +309,20 @@ describe('subsetPlan + applyPagePlan (Phase 6 share/print a page range)', () => 
   it('refuses to build an empty or out-of-bounds document', async () => {
     await expect(subset([])).rejects.toThrow();
     await expect(subset([3])).rejects.toThrow();
+  });
+});
+
+describe('mergePdfBytes', () => {
+  const pdfOfWidths = async (widths: number[]) => {
+    const doc = await PDFDocument.create();
+    for (const w of widths) doc.addPage([w, 800]);
+    return doc.save();
+  };
+
+  it('joins whole PDFs in the given order', async () => {
+    const a = await pdfOfWidths([100, 110, 120]);
+    const b = await pdfOfWidths([200, 210]);
+    const merged = await PDFDocument.load(await mergePdfBytes([a, b]));
+    expect(merged.getPages().map((p) => p.getWidth())).toEqual([100, 110, 120, 200, 210]);
   });
 });

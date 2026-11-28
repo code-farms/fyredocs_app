@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Job, ToolId, ToolOptions } from '@/types';
-import { apiJson, apiRequest } from '@/api/client';
+import { ApiHttpError, apiJson, apiRequest } from '@/api/client';
 import { buildJobPath } from '@/lib/toolApi';
 import { humanizeJobFailure } from '@/lib/jobErrors';
 import { normalizeOptions } from '@/lib/jobOptions';
@@ -13,6 +13,18 @@ import { SERVER_EVENTS } from '@/lib/activity/events';
 import { trackActivity } from '@/lib/activity/track';
 
 export { normalizeOptions };
+
+/**
+ * The server runs one job per user at a time: a create while another of the
+ * user's jobs is queued/processing (another tab, the web app, a second device)
+ * gets 429 JOB_IN_PROGRESS. Mirrors the web's useBatchJob — wait and retry
+ * instead of failing the file.
+ */
+export const JOB_IN_PROGRESS = 'JOB_IN_PROGRESS';
+export const BUSY_RETRY_MS = 3000;
+export const BUSY_MAX_RETRIES = 100; // ~5 minutes of waiting for the other job
+/** No trailing ellipsis: the processing card appends "…" to every step. */
+export const WAITING_ON_SERVER_STEP = 'Waiting for your other file to finish';
 
 interface UseJobOptions {
   pollingInterval?: number;
@@ -60,6 +72,9 @@ export const useJob = ({
     signedInRef.current = isAuthenticated;
   }, [isAuthenticated]);
   const trackedTerminalRef = useRef<string | null>(null);
+  // Bumped by every create / cancel / reset, so a create still retrying
+  // JOB_IN_PROGRESS stops once the user moved on.
+  const createRunRef = useRef(0);
 
   const trackTerminal = useCallback(
     (
@@ -180,6 +195,7 @@ export const useJob = ({
       };
       setJob(pendingJob);
       setIsPolling(true);
+      const runId = ++createRunRef.current;
 
       void (async () => {
         try {
@@ -191,10 +207,29 @@ export const useJob = ({
             payload.options = normalizedOptions;
           }
 
-          const apiResponse = await apiJson<{ data: ApiJob }>(buildJobPath(toolId), {
-            method: 'POST',
-            body: JSON.stringify(payload),
-          });
+          const create = () =>
+            apiJson<{ data: ApiJob }>(buildJobPath(toolId), {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            });
+          let apiResponse: Awaited<ReturnType<typeof create>> | undefined;
+          for (let attempt = 0; !apiResponse; attempt++) {
+            try {
+              apiResponse = await create();
+            } catch (err) {
+              const busy = err instanceof ApiHttpError && err.code === JOB_IN_PROGRESS;
+              if (!busy || attempt >= BUSY_MAX_RETRIES) throw err;
+              if (createRunRef.current !== runId) return;
+              setJob((prev) =>
+                prev && prev.id === pendingJob.id
+                  ? { ...prev, progress: { ...prev.progress, currentStep: WAITING_ON_SERVER_STEP } }
+                  : prev
+              );
+              await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS));
+              if (createRunRef.current !== runId) return;
+            }
+          }
+          if (createRunRef.current !== runId) return;
 
           const mappedJob = mapApiJob(apiResponse.data, toolId, normalizedIds, options);
           trackedTerminalRef.current = null;
@@ -215,10 +250,14 @@ export const useJob = ({
 
           startPolling(toolId, mappedJob.id, normalizedIds, options);
         } catch (error) {
+          if (createRunRef.current !== runId) return;
           const message = error instanceof Error ? error.message : 'Failed to create job.';
-          setJob({ ...pendingJob, state: 'failed', error: { code: 'CREATE_FAILED', message, isRetryable: true } });
+          // The backend's error.code (RATE_LIMIT_EXCEEDED, TOO_MANY_PAGES,
+          // JOB_IN_PROGRESS after the wait ran out…) picks the sentence.
+          const code = (error instanceof ApiHttpError && error.code) || 'CREATE_FAILED';
+          setJob({ ...pendingJob, state: 'failed', error: { code, message, isRetryable: true } });
           setIsPolling(false);
-          onError?.(message);
+          onError?.(code === 'CREATE_FAILED' ? message : humanizeJobFailure(code, message, toolId));
         }
       })();
     },
@@ -227,6 +266,7 @@ export const useJob = ({
 
   const cancelJob = useCallback(() => {
     if (!job) return;
+    createRunRef.current++;
     stopPolling();
     trackTerminal(job.id, job.toolId, 'cancelled');
     void apiRequest(buildJobPath(job.toolId, job.id), { method: 'DELETE' }).catch(() => undefined);
@@ -240,6 +280,7 @@ export const useJob = ({
   }, [createJob]);
 
   const resetJob = useCallback(() => {
+    createRunRef.current++;
     stopPolling();
     maxProgressRef.current = 0;
     setJob(null);

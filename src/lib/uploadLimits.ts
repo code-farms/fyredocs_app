@@ -26,6 +26,39 @@ export const GUEST_FALLBACK_LIMITS: PlanLimits = {
   maxFilesPerJob: PLAN_LIMIT_FALLBACKS.guest.maxFilesPerJob,
   maxJobInputMb: PLAN_LIMIT_FALLBACKS.guest.maxJobInputMb,
   retentionDays: PLAN_LIMIT_FALLBACKS.guest.retentionDays,
+  maxOcrPages: PLAN_LIMIT_FALLBACKS.guest.maxOcrPages,
+};
+
+/**
+ * Pages one OCR job may hold on this plan: the server's maxOcrPages, else the
+ * fallback for the plan's name (src/config/planLimits.ts), else the guest one.
+ */
+export const ocrPageLimit = (limits: PlanLimits): number => {
+  if (limits.maxOcrPages && limits.maxOcrPages > 0) return limits.maxOcrPages;
+  const key = limits.name.toLowerCase() as keyof typeof PLAN_LIMIT_FALLBACKS;
+  return (PLAN_LIMIT_FALLBACKS[key] ?? PLAN_LIMIT_FALLBACKS.guest).maxOcrPages;
+};
+
+/** A 1-based, inclusive page range. */
+export interface PageRange {
+  from: number;
+  to: number;
+}
+
+export const rangeLabel = (r: PageRange): string => (r.from === r.to ? `${r.from}` : `${r.from}–${r.to}`);
+
+/**
+ * Balanced parts of at most `limit` pages: the fewest parts that fit, with
+ * sizes as even as possible (12 pages at 10 → 1–6 and 7–12, not 10 + 2).
+ * Same algorithm as the web's src/lib/ocrSplit.ts.
+ */
+export const planOcrParts = (pages: number, limit: number): PageRange[] => {
+  if (pages <= 0 || limit <= 0) return [];
+  const count = Math.ceil(pages / limit);
+  const size = Math.ceil(pages / count);
+  const parts: PageRange[] = [];
+  for (let from = 1; from <= pages; from += size) parts.push({ from, to: Math.min(pages, from + size - 1) });
+  return parts;
 };
 
 export type UploadLimitReason = 'fileSize' | 'fileCount' | 'jobTotal';

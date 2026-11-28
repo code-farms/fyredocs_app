@@ -106,3 +106,11 @@ describe('backend worker sentences', () => {
     expect(isConversionFailure(undefined)).toBe(false);
   });
 });
+
+describe('one active job per user', () => {
+  it('maps JOB_IN_PROGRESS to its own sentence (same as the web)', () => {
+    expect(humanizeJobFailure('JOB_IN_PROGRESS', 'Your previous file is still processing.')).toBe(
+      'Your previous file is still processing — start this one when it finishes.'
+    );
+  });
+});

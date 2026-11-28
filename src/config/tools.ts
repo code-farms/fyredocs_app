@@ -264,7 +264,10 @@ export const TOOLS: Record<ToolId, ToolDefinition> = {
     navGroup: 'convert-from-pdf',
     keywords: ['pptx', 'slides', 'presentation'],
     outputFormat: 'pptx',
-    optionsPanel: 'convert-info',
+    // Editable text boxes (default) or exact-look image slides — job-service
+    // validates options.mode (tool_options.go pdfToPptModes).
+    optionsPanel: 'pdf-to-ppt',
+    defaultOptions: { mode: 'editable' },
   },
   'pdf-to-html': {
     id: 'pdf-to-html',

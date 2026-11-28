@@ -94,6 +94,10 @@ let signaturesEnsured = false;
 /** Relative library path for a saved signature's PNG bytes. */
 export const signatureRelPath = (id: string): string => `${SIGNATURES_DIR}/${id}.png`;
 
+/** Reads any file:// URI (a picked file, a cache download) as base64. */
+export const readBase64Uri = (uri: string): Promise<string> =>
+  LegacyFileSystem.readAsStringAsync(uri, { encoding: LegacyFileSystem.EncodingType.Base64 });
+
 /** Reads a library file's bytes as base64 (signature PNGs → data URLs). */
 export const readBase64File = (relPath: string): Promise<string> =>
   LegacyFileSystem.readAsStringAsync(fileFor(relPath).uri, {

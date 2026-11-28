@@ -8,7 +8,9 @@ import type { Job, JobResult, PickedFile, ToolOptions } from '@/types';
 import { useDocumentText, useLibraryMutations } from '@/hooks/useLibrary';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { useJob } from '@/hooks/useJob';
+import { useAuth } from '@/auth/authContext';
 import { EXTRACT_CHUNK_THRESHOLD } from '@/lib/budgets';
+import { ocrPageLimit } from '@/lib/uploadLimits';
 import { getDocPermissions } from '@/lib/library/docPermissions';
 import { saveJobResultToLibrary, saveTextToLibrary } from '@/lib/library/importers';
 import { readBase64File, toAbsoluteUri, writeTempCacheFile } from '@/lib/library/files';
@@ -18,6 +20,7 @@ import { extractDocumentText, textLayerAvailable } from '@/lib/pdf/textLayer';
 import {
   applyChunkResult,
   assembleText,
+  CHUNK_SIZE,
   chunkRanges,
   clearExtractionRecord,
   isComplete,
@@ -61,6 +64,13 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
   const colors = useColors();
   const text = useDocumentText(doc.id);
   const mut = useLibraryMutations();
+  // The plan's OCR page limit (guest 10 by default): one OCR job may not hold
+  // more pages, so both the whole-document threshold and the chunk size
+  // shrink to it.
+  const { planLimits } = useAuth();
+  const ocrLimit = ocrPageLimit(planLimits);
+  const chunkSize = Math.min(CHUNK_SIZE, ocrLimit);
+  const chunkThreshold = Math.min(EXTRACT_CHUNK_THRESHOLD, ocrLimit);
 
   const isPdf = doc.fileType === 'pdf';
   const isImage = IMAGE_TYPES.has(doc.fileType);
@@ -159,14 +169,14 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
           // Unreadable probe — fall through to the whole-doc path.
         }
       }
-      if (pageCount > EXTRACT_CHUNK_THRESHOLD && doc.fileSize <= WRITER_MAX_BYTES) {
-        const chunks = chunkRanges(pageCount).length;
+      if (pageCount > chunkThreshold && doc.fileSize <= WRITER_MAX_BYTES) {
+        const chunks = chunkRanges(pageCount, chunkSize).length;
         const ok = await confirm({
           title: `Extract ${pageCount} pages?`,
           message: `This runs in ${chunks} chunks so it stays cancellable — you can pause and resume anytime, and search works on pages already extracted.`,
           confirmLabel: 'Start',
         });
-        if (ok) void runChunked(newRecord(doc.id, doc.fileSize, pageCount));
+        if (ok) void runChunked(newRecord(doc.id, doc.fileSize, pageCount, chunkSize));
         return;
       }
     }
@@ -203,7 +213,7 @@ export const DocumentTextPanel = ({ doc }: { doc: LocalDocument }) => {
       toast.error("Couldn't read this PDF's pages.");
       return;
     }
-    if (pageCount > 0) void runChunked(newRecord(doc.id, doc.fileSize, pageCount));
+    if (pageCount > 0) void runChunked(newRecord(doc.id, doc.fileSize, pageCount, chunkSize));
   };
 
   const cancelExtract = () => {

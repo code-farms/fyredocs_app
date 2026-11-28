@@ -163,3 +163,15 @@ describe('normalizeOptions: scan-to-pdf clean-up and curved crop (Phase 23 §4)'
     expect(norm('scan-to-pdf', { pages: [{ cleanup: { shadows: false } }, {}] })).toBeUndefined();
   });
 });
+
+describe('normalizeOptions: pdf-to-ppt', () => {
+  it('sends the mode, defaulting to editable', () => {
+    expect(normalizeOptions('pdf-to-ppt', { mode: 'image' } as ToolOptions)).toEqual({ mode: 'image' });
+    expect(normalizeOptions('pdf-to-ppt', { mode: 'editable' } as ToolOptions)).toEqual({ mode: 'editable' });
+    expect(normalizeOptions('pdf-to-ppt', {} as ToolOptions)).toEqual({ mode: 'editable' });
+  });
+
+  it('never forwards an unknown mode (the server would 400)', () => {
+    expect(normalizeOptions('pdf-to-ppt', { mode: 'video' } as unknown as ToolOptions)).toEqual({ mode: 'editable' });
+  });
+});

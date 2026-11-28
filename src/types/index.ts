@@ -109,6 +109,7 @@ export type OptionsPanelId =
   | 'image-export'
   | 'sign'
   | 'convert-info'
+  | 'pdf-to-ppt'
   | 'image-to-pdf';
 
 export interface ToolDefinition {

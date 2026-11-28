@@ -58,6 +58,9 @@ const CODE_SENTENCES: Record<string, string> = {
   UPSTREAM_UNAVAILABLE: 'A processing service is unreachable right now — try again in a moment.',
   SERVICE_UNAVAILABLE: 'A processing service is unreachable right now — try again in a moment.',
   RATE_LIMIT_EXCEEDED: "You're going a bit fast — wait a moment and try again.",
+  // One active job per user (job-service active_jobs.go); useJob waits and
+  // retries first, so this shows only when the other job outlasts the wait.
+  JOB_IN_PROGRESS: 'Your previous file is still processing — start this one when it finishes.',
   AUTH_UNAUTHORIZED: 'You need to sign in again to do that.',
   UNAUTHORIZED: 'You need to sign in again to do that.',
   AUTH_TOKEN_EXPIRED: 'Your session expired — sign in again.',

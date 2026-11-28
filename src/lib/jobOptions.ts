@@ -194,13 +194,17 @@ export const normalizeOptions = (toolId: ToolId, options: ToolOptions) => {
       const opts = options as { format?: string; dpi?: string };
       return { format: opts.format || 'png', dpi: opts.dpi || '150' };
     }
+    case 'pdf-to-ppt': {
+      // Mirrors job-service's pdfToPptModes allowlist: editable | image.
+      const mode = (options as { mode?: string }).mode;
+      return { mode: mode === 'image' ? 'image' : 'editable' };
+    }
     // Tools with no options
     case 'merge':
     case 'repair-pdf':
     case 'flatten-pdf':
     case 'pdf-to-word':
     case 'pdf-to-excel':
-    case 'pdf-to-ppt':
     case 'pdf-to-html':
     case 'pdf-to-text':
     case 'pdf-to-pdfa':

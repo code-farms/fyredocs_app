@@ -17,17 +17,32 @@ import { useAuth } from '@/auth/authContext';
 import { useActiveOrg } from '@/context/ActiveOrgContext';
 import { useLocalDocument } from '@/hooks/useLibrary';
 import { isFlagEnabled } from '@/lib/flags';
-import { toAbsoluteUri, writeTempCacheFile } from '@/lib/library/files';
+import { readBase64Uri, toAbsoluteUri, writeTempCacheFile } from '@/lib/library/files';
 import { stripExtension } from '@/lib/library/ids';
 import { linkServerDocument, savePdfToLibrary, saveJobResultToLibrary } from '@/lib/library/importers';
 import { normalizeImageForEmbed } from '@/lib/pdf/imageInput';
-import { buildPdfFromImages, type NormalizedImage } from '@/lib/pdf/writer';
+import {
+  buildPdfFromImages,
+  extractPageRange,
+  readPdfPageInfo,
+  WRITER_MAX_BYTES,
+  type NormalizedImage,
+} from '@/lib/pdf/writer';
 import { getPreferences } from '@/lib/preferences';
 import { resolveDefaultOptions } from '@/lib/toolDefaults';
 import { admitPickedFiles, captureImage, isImageTool, pickDocuments, pickImages } from '@/lib/filePicker';
-import { formatMb, maxFileBytes, maxFilesPerJob } from '@/lib/uploadLimits';
+import {
+  formatMb,
+  maxFileBytes,
+  maxFilesPerJob,
+  ocrPageLimit,
+  planOcrParts,
+  type PageRange,
+} from '@/lib/uploadLimits';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { useJob } from '@/hooks/useJob';
+import { useOcrParts } from '@/hooks/useOcrParts';
+import { OcrPageLimitSheet, type OcrPageLimitState } from '@/components/tools/OcrPageLimitSheet';
 import { downloadAndShare } from '@/lib/download';
 import { formatBytes } from '@/lib/format';
 import { toast } from '@/lib/toast';
@@ -71,6 +86,15 @@ export default function ToolScreen() {
   const [localBuilding, setLocalBuilding] = useState(false);
   const [localProgress, setLocalProgress] = useState(0);
 
+  // OCR scan over the plan's page limit: split into parts or keep the first
+  // pages (OcrPageLimitSheet / useOcrParts). `ocrLimit` drives the sheet;
+  // `splitPlan` is the accepted split the Run button then executes.
+  const [ocrLimit, setOcrLimit] = useState<(OcrPageLimitState & { file: PickedFile; base64: string }) | null>(null);
+  const [splitPlan, setSplitPlan] = useState<{ base64: string; stem: string; parts: PageRange[]; merge: boolean } | null>(
+    null
+  );
+  const ocrParts = useOcrParts();
+
   const upload = useFileUpload();
   const job = useJob({
     onComplete: () => setPhase('complete'),
@@ -113,6 +137,37 @@ export default function ToolScreen() {
     return () => clearTimeout(t);
   }, [docId, tool, preload.isLoading, preload.data, planLimits]);
 
+  // One OCR scan over the plan's page limit (picked or preloaded from the
+  // library) opens the split sheet — once per file. Files the on-device
+  // writer can't load, or several at once, keep the server path, whose
+  // TOO_MANY_PAGES sentence explains the limit.
+  const ocrCheckedUriRef = useRef<string | null>(null);
+  const singleOcrFile = tool?.id === 'ocr' && files.length === 1 ? files[0] : null;
+  useEffect(() => {
+    if (!singleOcrFile || ocrCheckedUriRef.current === singleOcrFile.uri) return;
+    if (singleOcrFile.size > WRITER_MAX_BYTES) return;
+    const limit = ocrPageLimit(planLimits);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const base64 = await readBase64Uri(singleOcrFile.uri);
+        const { pageCount } = await readPdfPageInfo(base64);
+        if (cancelled) return;
+        // Marked only once a check finished, so an interrupted check re-runs.
+        ocrCheckedUriRef.current = singleOcrFile.uri;
+        if (pageCount > limit) {
+          setOcrLimit({ file: singleOcrFile, base64, pages: pageCount, limit, parts: planOcrParts(pageCount, limit) });
+        }
+      } catch {
+        // Unreadable here — the server still checks the page count.
+        if (!cancelled) ocrCheckedUriRef.current = singleOcrFile.uri;
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [singleOcrFile, planLimits]);
+
   const accent = useMemo(
     () => (tool ? colors.category[getNavGroupMeta(tool.navGroup).categoryKey] : colors.primary),
     [tool, colors]
@@ -139,6 +194,57 @@ export default function ToolScreen() {
     if (accepted.length) setFiles((prev) => [...prev, ...accepted]);
   };
 
+  const acceptSplit = (merge: boolean) => {
+    if (!ocrLimit) return;
+    setSplitPlan({
+      base64: ocrLimit.base64,
+      stem: stripExtension(ocrLimit.file.name) || 'Scan',
+      parts: ocrLimit.parts,
+      merge,
+    });
+    setOcrLimit(null);
+  };
+
+  const acceptFirstPages = async () => {
+    if (!ocrLimit) return;
+    const { file, base64, limit } = ocrLimit;
+    setOcrLimit(null);
+    try {
+      const bytes = await extractPageRange(base64, 0, limit);
+      const name = `${stripExtension(file.name) || 'Scan'} (pages 1-${limit}).pdf`;
+      const uri = writeTempCacheFile(`ocr-first-${Date.now()}.pdf`, bytes);
+      setFiles([{ uri, name, size: bytes.byteLength, mimeType: 'application/pdf' }]);
+    } catch {
+      toast.error("Couldn't trim this PDF on the device.");
+    }
+  };
+
+  const runSplitOcr = async (resume = false) => {
+    if (!splitPlan) return;
+    setPhase('processing');
+    try {
+      const docs = resume
+        ? await ocrParts.resume()
+        : await ocrParts.start({ ...splitPlan, options });
+      if (!docs) return; // cancelled
+      void queryClient.invalidateQueries({ queryKey: ['library'] });
+      setSplitPlan(null);
+      if (docs.length === 1) {
+        toast.success('OCR done — saved as one searchable PDF');
+        router.replace({ pathname: '/library/[id]', params: { id: docs[0].id } });
+      } else {
+        toast.success(`OCR done — saved ${docs.length} parts to your library`);
+        router.replace('/(tabs)/files');
+      }
+    } catch (e) {
+      setPhase('configure');
+      Alert.alert("That didn't work", e instanceof Error ? e.message : 'OCR failed.', [
+        { text: 'Cancel', style: 'cancel', onPress: () => ocrParts.cancel() },
+        { text: 'Retry from this part', onPress: () => void runSplitOcr(true) },
+      ]);
+    }
+  };
+
   const addFiles = async () => {
     let picked: PickedFile[];
     try {
@@ -156,7 +262,10 @@ export default function ToolScreen() {
     admit(await captureImage());
   };
 
-  const removeFile = (uri: string) => setFiles((prev) => prev.filter((f) => f.uri !== uri));
+  const removeFile = (uri: string) => {
+    setFiles((prev) => prev.filter((f) => f.uri !== uri));
+    setSplitPlan(null);
+  };
 
   const canProceed = files.length >= tool.minFiles && files.length <= fileCountLimit && !tool.bespoke;
 
@@ -247,6 +356,10 @@ export default function ToolScreen() {
   };
 
   const runJob = async () => {
+    if (splitPlan) {
+      await runSplitOcr();
+      return;
+    }
     if (tool.id === 'image-to-pdf' && isFlagEnabled('onDevicePdfWriter')) {
       if (await runImageToPdfLocally()) return;
     }
@@ -277,6 +390,7 @@ export default function ToolScreen() {
     upload.reset();
     job.resetJob();
     setFiles([]);
+    setSplitPlan(null);
     setOptions(resolveDefaultOptions(tool, getPreferences()));
     setLocalBuilding(false);
     setLocalProgress(0);
@@ -311,7 +425,9 @@ export default function ToolScreen() {
     }
   };
 
-  const actionLabel = tool.actionLabel?.(files.length) ?? `Run ${tool.name}`;
+  const actionLabel = splitPlan
+    ? `Run OCR on ${splitPlan.parts.length} parts`
+    : (tool.actionLabel?.(files.length) ?? `Run ${tool.name}`);
   const nextTools = getPopularTools().filter((t) => t.id !== tool.id).slice(0, 3);
 
   return (
@@ -394,6 +510,15 @@ export default function ToolScreen() {
               />
             ) : null}
 
+            {splitPlan ? (
+              <View className="mt-4 rounded-xl bg-muted p-3">
+                <Text className="text-sm text-muted-foreground">
+                  OCR runs in {splitPlan.parts.length} parts, one after another
+                  {splitPlan.merge ? ', then joins them into one searchable PDF.' : ', saved as separate PDFs.'}
+                </Text>
+              </View>
+            ) : null}
+
             <View className="mt-6">
               <Button title={actionLabel} variant="gradient" onPress={runJob} disabled={!canProceed} />
               {tool.bespoke ? (
@@ -414,7 +539,25 @@ export default function ToolScreen() {
 
         {/* Processing — also hosts the on-device build (no Cancel there:
             pdf-lib runs to completion in-process) */}
-        {phase === 'processing' && (
+        {phase === 'processing' && splitPlan && (
+          <Card className="mt-2">
+            <Text className="mb-2 font-semibold text-foreground">{ocrParts.status.label || 'Starting'}…</Text>
+            <ProgressBar value={ocrParts.status.percentage} color={accent} />
+            <Text className="mt-2 text-sm text-muted-foreground">{ocrParts.status.percentage}%</Text>
+            <View className="mt-5">
+              <Button
+                title="Cancel"
+                variant="outline"
+                onPress={() => {
+                  ocrParts.cancel();
+                  setPhase('configure');
+                }}
+              />
+            </View>
+          </Card>
+        )}
+
+        {phase === 'processing' && !splitPlan && (
           <Card className="mt-2">
             <Text className="mb-2 font-semibold text-foreground">
               {job.job?.progress.currentStep ??
@@ -493,6 +636,18 @@ export default function ToolScreen() {
           </View>
         )}
       </ScrollView>
+
+      <OcrPageLimitSheet
+        state={ocrLimit}
+        showCreateAccount={!isAuthenticated}
+        onClose={() => setOcrLimit(null)}
+        onSplit={acceptSplit}
+        onFirstPages={() => void acceptFirstPages()}
+        onCreateAccount={() => {
+          setOcrLimit(null);
+          router.push('/(auth)/sign-up');
+        }}
+      />
     </>
   );
 }

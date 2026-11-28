@@ -35,6 +35,12 @@ const ConvertInfo = ({ tool }: { tool: ToolDefinition }) => (
   </View>
 );
 
+const PPT_MODE_DESCRIPTIONS: Record<'editable' | 'image', string> = {
+  editable:
+    'Recommended. Text becomes text boxes you can edit. The layout can shift slightly and missing fonts are replaced. Scanned pages and Hindi or other Indian-language text come out as image slides.',
+  image: 'Each page becomes a picture on its slide — looks exactly like the PDF, but the text cannot be edited.',
+};
+
 /**
  * sign-pdf options (Phase 7): pick/draw a signature (stored PNGs via the
  * signatures store), anchor position, target page. Named component so the
@@ -422,6 +428,25 @@ export const ToolOptionsPanel = ({ tool, value, onChange }: Props) => {
 
     case 'convert-info':
       return <ConvertInfo tool={tool} />;
+
+    case 'pdf-to-ppt': {
+      // Same modes and copy as the web's PptModeOptionsPanel.
+      const mode = value.mode === 'image' ? 'image' : 'editable';
+      return (
+        <View>
+          <Label>Slides</Label>
+          <Segmented
+            value={mode}
+            onChange={(v) => set({ mode: v })}
+            options={[
+              { label: 'Editable text', value: 'editable' },
+              { label: 'Exact look', value: 'image' },
+            ]}
+          />
+          <Text className="mt-2 text-sm text-muted-foreground">{PPT_MODE_DESCRIPTIONS[mode]}</Text>
+        </View>
+      );
+    }
 
     // Phase 14: consumed ON-DEVICE by the tool screen's pdf-lib build — these
     // keys never reach the server (normalizeOptions returns undefined for

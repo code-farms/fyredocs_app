@@ -28,6 +28,9 @@ export type PlanLimits = {
   maxFilesPerJob: number;
   maxJobInputMb: number;
   retentionDays: number;
+  /** Pages per OCR job (subscription_plans.max_ocr_pages). Optional: older
+   *  servers omit it — read it through ocrPageLimit() in lib/uploadLimits. */
+  maxOcrPages?: number;
 };
 
 /** A row of the public GET /auth/plans list. */
@@ -124,6 +127,7 @@ export const normalizePlanLimits = (raw: unknown): PlanLimits | undefined => {
     maxFilesPerJob,
     maxJobInputMb,
     retentionDays: positiveNumber(r.retentionDays) ?? 0,
+    ...(positiveNumber(r.maxOcrPages) !== null ? { maxOcrPages: positiveNumber(r.maxOcrPages)! } : {}),
   };
 };
 
