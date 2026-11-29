@@ -150,7 +150,7 @@ export default function ExamResizeScreen() {
           {assetSpec ? (
             <Text tone="muted">
               {spec.name} {asset}: {assetSpec.width} × {assetSpec.height} px · JPG · {assetSpec.minKB}–{assetSpec.maxKB} KB
-              {assetSpec.defaultSize ? ' (the notice fixes no pixel size; this is a safe default)' : ''}
+              {assetSpec.defaultSize ? ' (the notice fixes no pixel size; this is a safe default — use Custom size to change it)' : ''}
             </Text>
           ) : null}
           {EXAM_ASSETS.map((k) =>
