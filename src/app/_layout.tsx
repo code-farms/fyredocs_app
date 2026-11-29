@@ -107,6 +107,7 @@ function RootNavigator() {
       <Stack.Screen name="orgs/index" options={{ headerShown: true, title: 'Workspaces' }} />
       <Stack.Screen name="orgs/[id]" options={{ headerShown: true, title: 'Workspace' }} />
       <Stack.Screen name="exports" options={{ headerShown: true, title: 'Exports' }} />
+      <Stack.Screen name="exam-resize" options={{ headerShown: true, title: 'Exam photo & signature' }} />
       <Stack.Screen name="admin/index" options={{ headerShown: true, title: 'Analytics' }} />
       <Stack.Screen name="settings" options={{ headerShown: true, title: 'Settings' }} />
       <Stack.Screen name="document/[id]" options={{ headerShown: true, title: '' }} />

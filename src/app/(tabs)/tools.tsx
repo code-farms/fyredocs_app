@@ -6,6 +6,7 @@ import { Search } from 'lucide-react-native';
 import { getAllTools, getPopularTools } from '@/config/tools';
 import { NAV_GROUPS, getToolsByNavGroup } from '@/config/navigation';
 import { ToolCard } from '@/components/ToolCard';
+import { ExamResizeCard } from '@/components/home/ExamResizeCard';
 import { ScanCard } from '@/components/home/ScanCard';
 import { useColors } from '@/theme/colors';
 
@@ -41,8 +42,9 @@ export default function ToolsScreen() {
           </View>
         </View>
 
-        <View className="mb-5">
+        <View className="mb-5 gap-3">
           <ScanCard />
+          <ExamResizeCard />
         </View>
 
         {results ? (

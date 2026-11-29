@@ -7,6 +7,7 @@ import { Bell, Search } from 'lucide-react-native';
 import { Hero } from '@/components/home/Hero';
 import { QuickToolsGrid } from '@/components/home/QuickToolsGrid';
 import { RecentDocuments } from '@/components/home/RecentDocuments';
+import { ExamResizeCard } from '@/components/home/ExamResizeCard';
 import { ScanCard } from '@/components/home/ScanCard';
 import { TrustStrip } from '@/components/home/TrustStrip';
 import { Heading } from '@/components/ui/Typography';
@@ -88,6 +89,7 @@ export default function HomeScreen() {
 
         <View className="gap-5 px-5 pt-4">
           <ScanCard />
+          <ExamResizeCard />
           <RecentDocuments />
           <QuickToolsGrid />
         </View>

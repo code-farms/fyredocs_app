@@ -24,6 +24,7 @@ export const LOCAL_EVENTS = {
   signatureApplied: 'signature.applied',
   scanSaved: 'scan.saved',
   ocrCompleted: 'ocr.completed',
+  examResized: 'exam.resized',
 
   sharePrinted: 'share.printed',
   shareEmailed: 'share.emailed',

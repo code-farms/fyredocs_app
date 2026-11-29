@@ -10,6 +10,7 @@
 import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
+import { base64ToBytes } from '@/lib/bytes';
 import { captureJpegQuality, type Preferences } from '@/lib/preferences';
 import type { NormalizedImage } from '@/lib/pdf/writer';
 
@@ -19,13 +20,6 @@ export type ImageQualityTier = Preferences['cameraQuality'];
  *  quality (standard .85 / high .92 / max .95), so "quality" means the same
  *  thing across the scanner and the PDF writer. */
 export const jpegQualityForTier = (tier: ImageQualityTier): number => captureJpegQuality(tier);
-
-const base64ToBytes = (b64: string): Uint8Array => {
-  const bin = globalThis.atob(b64);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
-  return out;
-};
 
 const isPng = (uri: string, mimeType?: string): boolean => {
   const mime = (mimeType ?? '').toLowerCase();

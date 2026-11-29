@@ -37,7 +37,8 @@ const LIBDL_MIN_AGE_MS = 1 * HOUR_MS;
  *  (`ai-export-` vCards / expense + table CSVs — contacts and spending;
  *  shape owned by aiExportName in ai/exportActions.ts), and
  *  downloadToCache's `<epochMs>_<name>` files (12+ digits — no user file
- *  starts that way). */
+ *  starts that way), and the exam resizer's outputs (`fyredocs-<exam>-<asset>.jpg`)
+ *  plus its white-flattened PNG temps (`exam-flat-<epochMs>.jpg`; examImage.ts). */
 const KNOWN_PATTERNS: RegExp[] = [
   /^annotate_/,
   /^annotated_/,
@@ -49,6 +50,8 @@ const KNOWN_PATTERNS: RegExp[] = [
   /\.annotations\.(xfdf|json)$/,
   /^ai-export-\d{12,}-/,
   /^\d{12,}_/,
+  /^fyredocs-[a-z]+-(photo|signature|image)\.jpg$/,
+  /^exam-flat-\d{12,}\.jpg$/,
 ];
 
 const LIBDL_PATTERN = /^libdl_\d+$/;

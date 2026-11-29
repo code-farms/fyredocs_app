@@ -1,0 +1,21 @@
+# Flow 06 — exam photo/signature resizer: open from Home, pick an exam and
+# asset, capture, resize, see the result. Camera capture needs a physical device.
+appId: ${MAESTRO_APP_ID}
+tags: [device-only]
+---
+- launchApp
+- runFlow: ../helpers/unlock.yaml
+- tapOn: 'Resize exam photo and signature'
+- tapOn: 'IBPS'
+- tapOn: 'Signature'
+- assertVisible: '.*140 × 60 px · JPG · 10–20 KB.*'
+- tapOn: 'Camera'
+- tapOn:
+    id: 'com.android.camera2:id/shutter_button'
+    optional: true
+- tapOn:
+    text: 'OK|Done|Use Photo'
+    optional: true
+- tapOn: 'Resize to 140 × 60 px'
+- assertVisible: 'Within range|Padded to the minimum'
+- assertVisible: 'Share or save'
