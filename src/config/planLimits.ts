@@ -14,3 +14,10 @@ export const PLAN_LIMIT_FALLBACKS = {
   free: { maxFileSizeMb: 50, maxFilesPerJob: 10, maxJobInputMb: 300, maxOcrPages: 30, retentionDays: 7 },
   pro: { maxFileSizeMb: 300, maxFilesPerJob: 50, maxJobInputMb: 300, maxOcrPages: 200, retentionDays: 30 },
 } as const;
+
+/**
+ * Minutes a guest's files are kept before they are deleted: the backend's
+ * GUEST_JOB_TTL (default PlanGuestJobTTL in shared/config/plan_limits.go).
+ * Same constant as the web app's src/config/planLimits.ts.
+ */
+export const GUEST_RETENTION_MINUTES = 30;

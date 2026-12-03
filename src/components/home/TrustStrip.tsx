@@ -3,10 +3,15 @@ import { RefreshCw, Server, Timer, UserX } from 'lucide-react-native';
 
 import { Card } from '@/components/ui/Card';
 import { useColors } from '@/theme/colors';
+import { GUEST_RETENTION_MINUTES } from '@/config/planLimits';
 
 const ITEMS = [
   { icon: UserX, title: 'No account needed', body: 'Use every tool as a guest — no sign-up.' },
-  { icon: Timer, title: 'Auto-delete', body: 'Files are removed automatically after processing.' },
+  {
+    icon: Timer,
+    title: 'Auto-delete',
+    body: `Removed automatically: ${GUEST_RETENTION_MINUTES} minutes after processing for guests, on your plan's schedule when signed in.`,
+  },
   { icon: Server, title: 'Encrypted transfer', body: 'Everything is sent over HTTPS.' },
   { icon: RefreshCw, title: 'Fast & reliable', body: 'Convert, merge, compress in seconds.' },
 ];
