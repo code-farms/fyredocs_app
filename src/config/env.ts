@@ -8,10 +8,25 @@ import { Platform } from 'react-native';
  * (e.g. http://192.168.1.20) — `localhost` on a device points to the device.
  *
  * Defaults, when the env var is unset:
- *  - Android emulator → http://10.0.2.2 (host loopback alias)
- *  - iOS simulator / web → http://localhost
+ *  - release builds → https://fyredocs.com
+ *  - dev, Android emulator → http://10.0.2.2 (host loopback alias)
+ *  - dev, iOS simulator / web → http://localhost
  */
-const DEFAULT_BASE_URL = Platform.OS === 'android' ? 'http://10.0.2.2' : 'http://localhost';
+const DEV_DEFAULT_BASE_URL = Platform.OS === 'android' ? 'http://10.0.2.2' : 'http://localhost';
+
+/** Release builds must never fall back to a loopback host: use the live edge. */
+export const PRODUCTION_BASE_URL = 'https://fyredocs.com';
+
+const DEFAULT_BASE_URL = __DEV__ ? DEV_DEFAULT_BASE_URL : PRODUCTION_BASE_URL;
+
+/**
+ * Legal pages live on the public site, not the API host: a dev build pointed
+ * at a LAN backend must still open the real policy the stores review.
+ */
+export const LEGAL_URLS = {
+  privacy: `${PRODUCTION_BASE_URL}/privacy`,
+  terms: `${PRODUCTION_BASE_URL}/terms`,
+} as const;
 
 const envUrl = (process.env.EXPO_PUBLIC_API_BASE_URL ?? '').trim();
 

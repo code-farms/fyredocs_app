@@ -192,6 +192,15 @@ export const logout = async () => {
   await authRequest('/auth/logout', { method: 'POST' });
 };
 
+/**
+ * Permanently deletes the signed-in account and its cloud data
+ * (DELETE /auth/me). The password is re-checked server-side, so a wrong one
+ * throws AuthError INVALID_CREDENTIALS and nothing is deleted.
+ */
+export const deleteAccount = async (password: string) => {
+  await authRequest('/auth/me', { method: 'DELETE', body: JSON.stringify({ password }) });
+};
+
 /** Public plan list (GET /auth/plans, no login). Malformed rows are dropped. */
 export const getPlans = async (): Promise<Plan[]> => {
   const data = await authRequest('/auth/plans', { method: 'GET' });

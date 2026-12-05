@@ -21,10 +21,8 @@ shared steps in [`.maestro/helpers/`](.maestro/helpers/).
 ## Running
 
 ```sh
-# iOS
-MAESTRO_APP_ID=com.anonymous.fyredocs-app npm run e2e
-# Android
-MAESTRO_APP_ID=com.anonymous.fyredocs_app npm run e2e
+# iOS and Android (same app id on both)
+MAESTRO_APP_ID=com.fyredocs.app npm run e2e
 ```
 
 ## Flows

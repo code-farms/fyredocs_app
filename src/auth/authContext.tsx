@@ -44,6 +44,7 @@ import {
   AuthCredentials,
   AuthSignupCredentials,
   AuthUser,
+  deleteAccount,
   getMe,
   login,
   type PlanLimits,
@@ -72,6 +73,9 @@ type AuthContextValue = {
   login: (credentials: AuthCredentials) => Promise<AuthUser | null>;
   signup: (credentials: AuthSignupCredentials) => Promise<AuthUser | null>;
   logout: () => Promise<void>;
+  /** Permanently deletes the account (password re-checked server-side).
+   *  Throws AuthError on failure, leaving the session signed in. */
+  deleteAccount: (password: string) => Promise<void>;
   refresh: () => Promise<void>;
 };
 
@@ -269,6 +273,18 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     }
   }, [clearAuth]);
 
+  // No activity event: the account and its server-side history are gone, and
+  // a local row would outlive the account it describes. The server clears the
+  // cookies; clearAuth drops the in-memory session only on success, so a wrong
+  // password leaves the user signed in to retry.
+  const handleDeleteAccount = useCallback(
+    async (password: string) => {
+      await deleteAccount(password);
+      clearAuth();
+    },
+    [clearAuth]
+  );
+
   // The public plan list is only needed when the user payload has no limits.
   const userPlanLimits = user?.planLimits;
   const plans = usePlans(!userPlanLimits);
@@ -288,9 +304,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       login: handleLogin,
       signup: handleSignup,
       logout: handleLogout,
+      deleteAccount: handleDeleteAccount,
       refresh: syncUser,
     }),
-    [handleLogin, handleLogout, handleSignup, isAuthenticated, isLoading, role, user, plan, planLimits, syncUser]
+    [handleDeleteAccount, handleLogin, handleLogout, handleSignup, isAuthenticated, isLoading, role, user, plan, planLimits, syncUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

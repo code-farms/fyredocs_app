@@ -2,11 +2,9 @@
 # out of scope (TODO.md). Run against a DEV CLIENT build, not Expo Go:
 # see E2E.md for the full procedure.
 #
-# App id differs per platform:
-#   iOS:     com.anonymous.fyredocs-app
-#   Android: com.anonymous.fyredocs_app
+# App id is the same on both platforms: com.fyredocs.app
 # Flows read it from the MAESTRO_APP_ID env var:
-#   MAESTRO_APP_ID=com.anonymous.fyredocs-app maestro test .maestro/flows
+#   MAESTRO_APP_ID=com.fyredocs.app maestro test .maestro/flows
 flows:
   - flows/*.yaml
 executionOrder:

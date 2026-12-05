@@ -138,6 +138,9 @@ export default function ProfileScreen() {
         </Card>
 
         <Button title="Sign out" variant="destructive" onPress={() => void onSignOut()} />
+        <View className="mt-3">
+          <Button title="Delete account" variant="ghost" onPress={() => router.push('/delete-account')} />
+        </View>
         <View className="mt-3 flex-row items-center justify-center">
           <LogOut size={12} color={colors.mutedForeground} />
           <Text variant="caption" tone="muted" className="ml-1">

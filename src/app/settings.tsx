@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import Constants from 'expo-constants';
+import * as WebBrowser from 'expo-web-browser';
 import { useQueryClient } from '@tanstack/react-query';
 import { Bell, KeyRound, Trash2 } from 'lucide-react-native';
 
+import { LEGAL_URLS } from '@/config/env';
 import { useFileUpload } from '@/hooks/useFileUpload';
 import { getLastBackupAt, runBackup } from '@/lib/backup';
 import { formatBytes, formatRelative } from '@/lib/format';
@@ -430,6 +432,14 @@ export default function SettingsScreen() {
 
       <SettingsSection title="About">
         <Card className="py-0">
+          <SettingsRow
+            label="Privacy policy"
+            onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.privacy)}
+          />
+          <SettingsRow
+            label="Terms of service"
+            onPress={() => void WebBrowser.openBrowserAsync(LEGAL_URLS.terms)}
+          />
           {/* 5 taps on Version reveal the dev-flags row (session-only). */}
           <SettingsRow
             label="Version"

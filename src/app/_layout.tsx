@@ -110,6 +110,7 @@ function RootNavigator() {
       <Stack.Screen name="exam-resize" options={{ headerShown: true, title: 'Exam photo & signature' }} />
       <Stack.Screen name="admin/index" options={{ headerShown: true, title: 'Analytics' }} />
       <Stack.Screen name="settings" options={{ headerShown: true, title: 'Settings' }} />
+      <Stack.Screen name="delete-account" options={{ headerShown: true, title: 'Delete account' }} />
       <Stack.Screen name="document/[id]" options={{ headerShown: true, title: '' }} />
       <Stack.Screen name="library/[id]" options={{ headerShown: true, title: '' }} />
       <Stack.Screen name="library/edit-text" options={{ headerShown: true, title: 'Edit text' }} />

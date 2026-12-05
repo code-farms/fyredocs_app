@@ -8,13 +8,14 @@
     "scheme": "fyredocsapp",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "icon": "./assets/images/fyredocs-icon-ios.png",
       "supportsTablet": true,
       "infoPlist": {
         "NSFaceIDUsageDescription": "FyreDocs uses Face ID to unlock the app.",
         "NSPhotoLibraryUsageDescription": "FyreDocs needs access to your photos to convert images to PDF.",
         "NSCameraUsageDescription": "FyreDocs uses the camera to scan documents into PDF."
       },
-      "bundleIdentifier": "com.anonymous.fyredocs-app"
+      "bundleIdentifier": "com.fyredocs.app"
     },
     "android": {
       "adaptiveIcon": {
@@ -23,12 +24,14 @@
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
-        "android.permission.RECORD_AUDIO",
         "android.permission.USE_BIOMETRIC",
-        "android.permission.USE_FINGERPRINT",
         "android.permission.CAMERA"
       ],
-      "package": "com.anonymous.fyredocs_app"
+      "package": "com.fyredocs.app",
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.WRITE_SETTINGS"
+      ]
     },
     "web": {
       "output": "static",
@@ -50,7 +53,8 @@
         "expo-image-picker",
         {
           "photosPermission": "FyreDocs needs access to your photos to convert images to PDF.",
-          "cameraPermission": "FyreDocs uses the camera to scan documents into PDF."
+          "cameraPermission": "FyreDocs uses the camera to scan documents into PDF.",
+          "microphonePermission": false
         }
       ],
       [
@@ -68,7 +72,9 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "FyreDocs uses the camera to scan documents into PDF."
+          "cameraPermission": "FyreDocs uses the camera to scan documents into PDF.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
         }
       ],
       "expo-sensors",
