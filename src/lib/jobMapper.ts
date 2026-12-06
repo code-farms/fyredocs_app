@@ -77,6 +77,10 @@ export const mapStatus = (status?: string): JobState => {
       return 'completed';
     case 'failed':
       return 'failed';
+    // A user cancel (backend doc 20 §3.2 M2.2) is terminal; shown as a failed
+    // job with error code CANCELLED.
+    case 'cancelled':
+      return 'failed';
     default:
       return 'pending';
   }
@@ -186,7 +190,10 @@ export const mapApiJob = (
             // errorCode is forward-compat: the backend's pending error-code
             // migration may add it to the job payload; 'FAILED' is today's
             // truth (jobErrors.humanizeJobFailure falls back to the reason).
-            code: apiJob.errorCode ?? apiJob.ErrorCode ?? 'FAILED',
+            code:
+              String(status).toLowerCase() === 'cancelled'
+                ? 'CANCELLED'
+                : apiJob.errorCode ?? apiJob.ErrorCode ?? 'FAILED',
             message: apiJob.failureReason ?? apiJob.FailureReason ?? 'The job failed to complete.',
             isRetryable: true,
           }

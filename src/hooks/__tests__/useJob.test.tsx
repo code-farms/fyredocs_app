@@ -71,6 +71,18 @@ describe('useJob: JOB_IN_PROGRESS', () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
+  it('cancel of a running job asks the server to stop it (POST /cancel)', async () => {
+    mockApiJson.mockResolvedValueOnce(created);
+    const { result } = renderHook(() => useJob({}));
+
+    await act(async () => {
+      result.current.createJob('compress', ['up1'], {} as never);
+    });
+    act(() => result.current.cancelJob());
+    expect(mockApiRequest).toHaveBeenCalledWith(expect.stringMatching(/\/job-1\/cancel$/), { method: 'POST' });
+    expect(result.current.job?.error?.code).toBe('CANCELLED');
+  });
+
   it('other create errors use the sentence for their code', async () => {
     mockApiJson.mockRejectedValue(new ApiHttpError('Too many requests', 429, 'RATE_LIMIT_EXCEEDED'));
     const onError = jest.fn();

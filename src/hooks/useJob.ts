@@ -269,7 +269,9 @@ export const useJob = ({
     createRunRef.current++;
     stopPolling();
     trackTerminal(job.id, job.toolId, 'cancelled');
-    void apiRequest(buildJobPath(job.toolId, job.id), { method: 'DELETE' }).catch(() => undefined);
+    // POST /cancel stops the server-side worker and keeps the job in history
+    // as "cancelled"; a 409 means it had already finished.
+    void apiRequest(`${buildJobPath(job.toolId, job.id)}/cancel`, { method: 'POST' }).catch(() => undefined);
     setJob({ ...job, state: 'failed', error: { code: 'CANCELLED', message: 'Job was cancelled.', isRetryable: true } });
   }, [job, stopPolling, trackTerminal]);
 

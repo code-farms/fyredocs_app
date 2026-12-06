@@ -77,3 +77,11 @@ describe('mapApiJob scan warnings (Phase 23 §4)', () => {
     expect(mapApiJob(base, 'scan-to-pdf', ['u1'], {}).result?.warnings).toBeUndefined();
   });
 });
+
+describe('mapApiJob cancelled jobs', () => {
+  it('maps the server cancelled status to a failed job with CANCELLED', () => {
+    const job = mapApiJob({ id: 'j1', status: 'cancelled', failureReason: 'Cancelled by user' } as never, 'ocr', [], {} as never);
+    expect(job.state).toBe('failed');
+    expect(job.error?.code).toBe('CANCELLED');
+  });
+});
