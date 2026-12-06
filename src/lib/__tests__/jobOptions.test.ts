@@ -175,3 +175,15 @@ describe('normalizeOptions: pdf-to-ppt', () => {
     expect(normalizeOptions('pdf-to-ppt', { mode: 'video' } as unknown as ToolOptions)).toEqual({ mode: 'editable' });
   });
 });
+
+describe('normalizeOptions: add-page-numbers position (M2.3)', () => {
+  it('sends the server anchor, mapping the long names older builds saved', () => {
+    const pos = (position?: string) =>
+      (normalizeOptions('add-page-numbers', { position } as unknown as ToolOptions) as { position: string }).position;
+    expect(pos('br')).toBe('br');
+    expect(pos('bottom-right')).toBe('br');
+    expect(pos('top-center')).toBe('tc');
+    expect(pos(undefined)).toBe('bc');
+    expect(pos('middle')).toBe('bc');
+  });
+});

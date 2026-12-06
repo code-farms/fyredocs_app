@@ -114,3 +114,20 @@ describe('one active job per user', () => {
     );
   });
 });
+
+describe('option validation reasons (Stage 2 M2.3)', () => {
+  it('shows a readable INVALID_OPTIONS reason with a capital letter', () => {
+    expect(
+      humanizeJobFailure('INVALID_OPTIONS', "watermark text has a character we can't print yet ('😀')")
+    ).toBe("Watermark text has a character we can't print yet ('😀')");
+  });
+
+  it('keeps the generic line for a reason that is not a sentence', () => {
+    expect(humanizeJobFailure('INVALID_OPTIONS', 'the page number format must contain {n}')).toBe(
+      'One of the options was rejected — review them and try again.'
+    );
+    expect(humanizeJobFailure('INVALID_OPTIONS', undefined)).toBe(
+      'One of the options was rejected — review them and try again.'
+    );
+  });
+});

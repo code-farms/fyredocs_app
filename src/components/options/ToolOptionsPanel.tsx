@@ -4,7 +4,8 @@ import { Image, Switch, Text, View } from 'react-native';
 import { PdfPermissionToggles, ToolDefinition } from '@/types';
 import { signatureDataUrl, type SavedSignature } from '@/lib/annotate/signatures';
 import { isFlagEnabled } from '@/lib/flags';
-import { DEFAULT_PDF_PERMISSIONS } from '@/lib/jobOptions';
+import { DEFAULT_PDF_PERMISSIONS, pageNumberPosition } from '@/lib/jobOptions';
+import { STAMP_MAX_TEXT_CHARS } from '@/config/stampLimits';
 import { toAbsoluteUri } from '@/lib/library/files';
 import { toast } from '@/lib/toast';
 import { HUD } from '@/theme/colors';
@@ -325,7 +326,12 @@ export const ToolOptionsPanel = ({ tool, value, onChange }: Props) => {
       return (
         <View>
           <Label>Watermark text</Label>
-          <Input value={(value.text as string) ?? ''} onChangeText={(t) => set({ text: t, type: 'text' })} placeholder="CONFIDENTIAL" />
+          <Input
+            value={(value.text as string) ?? ''}
+            onChangeText={(t) => set({ text: t, type: 'text' })}
+            placeholder="CONFIDENTIAL"
+            maxLength={STAMP_MAX_TEXT_CHARS}
+          />
           <Label>Position</Label>
           <Segmented
             value={(value.position as string) ?? 'diagonal'}
@@ -361,12 +367,12 @@ export const ToolOptionsPanel = ({ tool, value, onChange }: Props) => {
         <View>
           <Label>Position</Label>
           <Segmented
-            value={(value.position as string) ?? 'bottom-center'}
+            value={pageNumberPosition(value.position as string | undefined)}
             onChange={(v) => set({ position: v })}
             options={[
-              { label: 'Bottom center', value: 'bottom-center' },
-              { label: 'Bottom right', value: 'bottom-right' },
-              { label: 'Top center', value: 'top-center' },
+              { label: 'Bottom center', value: 'bc' },
+              { label: 'Bottom right', value: 'br' },
+              { label: 'Top center', value: 'tc' },
             ]}
           />
           <Label>Start number</Label>

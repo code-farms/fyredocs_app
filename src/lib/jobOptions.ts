@@ -35,6 +35,28 @@ const PASSWORD_MAX = 128;
  * app's own copy in src/hooks/useJob.ts, so a tool's options can behave differently
  * on mobile than on web without any signal.
  */
+/**
+ * Page-number position as the server's anchor (bc, br, tc, …). Builds before
+ * Stage 2 M2.3 stored and sent the long names ("bottom-center"), which the
+ * worker did not know, so every choice printed at the bottom centre; saved
+ * options in that form are mapped here.
+ */
+const PAGE_NUMBER_ANCHORS: Record<string, string> = {
+  'bottom-center': 'bc',
+  'bottom-right': 'br',
+  'bottom-left': 'bl',
+  'top-center': 'tc',
+  'top-right': 'tr',
+  'top-left': 'tl',
+};
+const PAGE_NUMBER_SHORT = new Set(['bc', 'br', 'bl', 'tc', 'tr', 'tl']);
+
+export const pageNumberPosition = (position?: string): string => {
+  if (!position) return 'bc';
+  if (PAGE_NUMBER_SHORT.has(position)) return position;
+  return PAGE_NUMBER_ANCHORS[position] ?? 'bc';
+};
+
 export const normalizeOptions = (toolId: ToolId, options: ToolOptions) => {
   if (!options) return undefined;
 
@@ -170,7 +192,7 @@ export const normalizeOptions = (toolId: ToolId, options: ToolOptions) => {
     case 'add-page-numbers': {
       const opts = options as { position?: string; startNumber?: number; fontSize?: number; format?: string };
       return {
-        position: opts.position || 'bottom-center',
+        position: pageNumberPosition(opts.position),
         startNumber: opts.startNumber ?? 1,
         fontSize: opts.fontSize ?? 12,
         format: opts.format || '{n}',

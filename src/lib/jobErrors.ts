@@ -99,6 +99,14 @@ export const humanizeJobFailure = (
   reason: string | undefined,
   toolId?: string
 ): string => {
+  // The option validators word their 400s for people ("watermark text has a
+  // character we can't print yet …", Stage 2 M2.3), lower-case as Go errors
+  // are: show those with a capital letter.
+  if (code?.toUpperCase() === 'INVALID_OPTIONS' && reason?.trim()) {
+    const r = reason.trim();
+    const sentence = r.charAt(0).toUpperCase() + r.slice(1);
+    if (readsLikeASentence(sentence)) return sentence;
+  }
   const known = code ? CODE_SENTENCES[code.toUpperCase()] : undefined;
   if (known) return known;
   if (reason) {
