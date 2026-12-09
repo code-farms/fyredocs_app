@@ -44,3 +44,6 @@ example
 
 # jest coverage output (Phase 20)
 coverage/
+
+# local EAS build output (APKs)
+/build/
