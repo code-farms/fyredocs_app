@@ -121,6 +121,24 @@ const ScanSessionContext = createContext<ScanSessionValue | undefined>(undefined
 
 let pageCounter = 0;
 
+/** Upper bound for one page's bake + upload before it falls back to the original. */
+export const ENHANCE_BAKE_TIMEOUT_MS = 90_000;
+
+const withTimeout = <T,>(promise: Promise<T>, ms: number): Promise<T> =>
+  new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`timed out after ${ms}ms`)), ms);
+    promise.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(timer);
+        reject(e);
+      }
+    );
+  });
+
 export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
   const [pages, setPages] = useState<ScanPage[]>([]);
   // Latest-pages mirror for async work (uploads, bakes, retries) that must
@@ -240,6 +258,12 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
   // peaks around ~100MB, and two in flight would double that on exactly the
   // low-end devices that can least afford it.
   const bakeQueueRef = useRef<Promise<void>>(Promise.resolve());
+  // Latest requested enhancement per page, written synchronously when a bake
+  // is scheduled. Supersede checks read THIS, not pagesRef: pagesRef only
+  // syncs after React commits, and a bake on an idle queue runs before that —
+  // it would see the old enhancement, skip itself as "superseded" and leave
+  // the page stuck on 'pending' forever.
+  const bakeIntentRef = useRef(new Map<string, string>());
 
   /**
    * Bakes `enhancement` into a JPEG for the page and uploads it. Explicit
@@ -252,6 +276,7 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
     (id: string, enhancement: PageEnhancement, autoParams?: AutoEnhanceParams) => {
       if (!skiaAvailable) return;
       if (isNeutralEnhancement(enhancement)) {
+        bakeIntentRef.current.delete(id);
         updatePage(id, {
           enhancedUri: undefined,
           enhancedUploadId: undefined,
@@ -259,21 +284,38 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
         });
         return;
       }
+      const intent = JSON.stringify(enhancement);
+      bakeIntentRef.current.set(id, intent);
+      const isCurrent = () => bakeIntentRef.current.get(id) === intent;
       updatePage(id, { enhancedUploadStatus: 'pending' });
       bakeQueueRef.current = bakeQueueRef.current.then(async () => {
-        const page = pagesRef.current.find((p) => p.id === id);
-        if (!page) return; // page was removed while queued
-        if (JSON.stringify(page.enhancement) !== JSON.stringify(enhancement)) return; // superseded
+        // A newer bake for this page owns its status from here on.
+        if (!isCurrent()) return;
         try {
-          const baked = await exportFilteredJpeg(id, page.uri, enhancement, autoParams ?? page.autoParams);
-          if (!baked) throw new Error('bake failed');
-          updatePage(id, { enhancedUri: baked.uri, enhancedUploadStatus: 'uploading' });
-          const uploadId = await uploadFile(baked.uri, `enhanced_${page.fileName}`, baked.size);
-          const current = pagesRef.current.find((p) => p.id === id);
-          if (current && JSON.stringify(current.enhancement) === JSON.stringify(enhancement)) {
+          let page = pagesRef.current.find((p) => p.id === id);
+          if (!page) {
+            // Possibly not committed yet (pagesRef syncs post-commit) — yield once.
+            await new Promise((r) => setTimeout(r, 0));
+            page = pagesRef.current.find((p) => p.id === id);
+          }
+          if (!page) throw new Error('page not found');
+          const source = page;
+          // A hung decode/encode or a stalled upload must not freeze the
+          // serial queue (and every later page) on "Enhancing…" forever.
+          const uploadId = await withTimeout(
+            (async () => {
+              const baked = await exportFilteredJpeg(id, source.uri, enhancement, autoParams ?? source.autoParams);
+              if (!baked) throw new Error('bake failed');
+              if (isCurrent()) updatePage(id, { enhancedUri: baked.uri, enhancedUploadStatus: 'uploading' });
+              return uploadFile(baked.uri, `enhanced_${source.fileName}`, baked.size);
+            })(),
+            ENHANCE_BAKE_TIMEOUT_MS
+          );
+          if (isCurrent()) {
             updatePage(id, { enhancedUploadId: uploadId, enhancedUploadStatus: 'uploaded' });
           }
         } catch (e) {
+          if (!isCurrent()) return;
           console.warn('[scanner] enhance bake failed — page falls back to original', e);
           // 'failed' means "use the original upload", never "block the scan".
           updatePage(id, { enhancedUploadStatus: 'failed' });
@@ -610,6 +652,7 @@ export const ScanSessionProvider = ({ children }: { children: ReactNode }) => {
     }
     sessionFilesRef.current.clear();
     graveyardRef.current.clear();
+    bakeIntentRef.current.clear();
     pastRef.current = [];
     futureRef.current = [];
     replaceTargetRef.current = null;
