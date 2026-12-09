@@ -77,6 +77,14 @@
           "recordAudioAndroid": false
         }
       ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "FyreDocs needs access to your photos to convert images to PDF.",
+          "savePhotosPermission": "FyreDocs saves resized exam photos and signatures to your gallery.",
+          "granularPermissions": ["photo"]
+        }
+      ],
       "expo-sensors",
       "expo-image",
       "expo-status-bar",

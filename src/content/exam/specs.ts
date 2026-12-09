@@ -22,6 +22,14 @@ export interface AssetSpec {
   dimensionsNote: string;
   /** True when the notice fixes no pixel size and the default is ours. */
   defaultSize?: boolean;
+  /** Replaces the generic "notice fixes no pixel size" line for this default. */
+  defaultNote?: string;
+  /**
+   * True when the current notice takes no upload for this asset and the
+   * numbers come from an older notice (kept for forms that still ask). Such
+   * an asset needs a defaultNote and an exam note explaining it.
+   */
+  outsideNotice?: boolean;
 }
 
 export interface ExamSpec {
@@ -30,7 +38,7 @@ export interface ExamSpec {
   name: string;
   fullName: string;
   assets: Partial<Record<ExamAsset, AssetSpec>>;
-  /** Shown when an asset is not uploaded (e.g. SSC captures the photo live). */
+  /** Extra context for an asset (e.g. SSC captures the photo live). */
   notes?: Partial<Record<ExamAsset, string>>;
   source: { label: string; url: string };
   checkedOn: string;
@@ -55,6 +63,16 @@ export const EXAM_SPECS: readonly ExamSpec[] = [
     name: 'SSC',
     fullName: 'SSC CGL 2026',
     assets: {
+      photo: {
+        width: 350,
+        height: 450,
+        minKB: 20,
+        maxKB: 50,
+        dimensionsNote: 'Older SSC spec: 3.5 × 4.5 cm, 20–50 KB',
+        defaultSize: true,
+        outsideNotice: true,
+        defaultNote: "SSC's current notice takes no photo upload; this is the older SSC size",
+      },
       signature: {
         width: 300,
         height: 100,
@@ -64,7 +82,10 @@ export const EXAM_SPECS: readonly ExamSpec[] = [
         defaultSize: true,
       },
     },
-    notes: { photo: 'SSC no longer takes a photo upload: the photo is captured live through your webcam or phone while you fill the form.' },
+    notes: {
+      photo:
+        'SSC CGL 2026 captures your photo live through your webcam or phone while you fill the form. If a form still asks for a photo file, this default follows the older SSC spec.',
+    },
     source: {
       label: 'SSC CGL 2026 notice (21 May 2026)',
       url: 'https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/Notice_of_adv_cgl_2026.pdf',

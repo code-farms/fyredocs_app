@@ -25,6 +25,7 @@ export const LOCAL_EVENTS = {
   scanSaved: 'scan.saved',
   ocrCompleted: 'ocr.completed',
   examResized: 'exam.resized',
+  examSaved: 'exam.saved',
 
   sharePrinted: 'share.printed',
   shareEmailed: 'share.emailed',

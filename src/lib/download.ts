@@ -29,6 +29,38 @@ export const downloadAndShare = async (url: string, fileName: string): Promise<v
   }
 };
 
+type MediaLibraryModule = typeof import('expo-media-library');
+
+/**
+ * Required defensively (same pattern as enhanceEngine.ts): an older dev
+ * build or Expo Go without the native module must not crash at import.
+ */
+const loadMediaLibrary = (): MediaLibraryModule | null => {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('expo-media-library') as Partial<MediaLibraryModule> | undefined;
+    return mod?.Asset?.create && mod.requestPermissionsAsync ? (mod as MediaLibraryModule) : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Thrown with a user-facing sentence when an image can't be saved to the gallery. */
+export class GallerySaveError extends Error {}
+
+/**
+ * Saves a local image (file:// with an extension, e.g. .jpg) to the phone's
+ * gallery / Photos. Asks only for write access (and only the 'photo'
+ * granular permission on Android 13+).
+ */
+export const saveImageToGallery = async (uri: string): Promise<void> => {
+  const media = loadMediaLibrary();
+  if (!media) throw new GallerySaveError('Update the app to save images to your gallery.');
+  const { granted } = await media.requestPermissionsAsync(true, ['photo']);
+  if (!granted) throw new GallerySaveError('Allow photo access in Settings to save to your gallery.');
+  await media.Asset.create(uri);
+};
+
 /** Shares a file that already exists on device (library bytes) — no download. */
 export const shareLocalFile = async (uri: string): Promise<void> => {
   if (await Sharing.isAvailableAsync()) {

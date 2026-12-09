@@ -29,6 +29,7 @@
     "expo-linking": "~57.0.3",
     "expo-local-authentication": "~57.0.1",
     "expo-mail-composer": "~57.0.1",
+    "expo-media-library": "~57.0.6",
     "expo-print": "~57.0.1",
     "expo-router": "~57.0.6",
     "expo-screen-orientation": "~57.0.1",

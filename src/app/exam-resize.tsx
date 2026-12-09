@@ -3,7 +3,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { Image } from 'expo-image';
 import Slider from '@react-native-community/slider';
-import { Camera, ImageUp, Share2, ShieldCheck } from 'lucide-react-native';
+import { Camera, Download, ImageUp, Share2, ShieldCheck } from 'lucide-react-native';
 
 import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -14,7 +14,7 @@ import { useAuth } from '@/auth/authContext';
 import { EXAM_ASSETS, EXAM_SPECS, getExamSpec, type ExamAsset } from '@/content/exam/specs';
 import { LOCAL_EVENTS } from '@/lib/activity/events';
 import { trackActivity } from '@/lib/activity/track';
-import { shareLocalFile } from '@/lib/download';
+import { GallerySaveError, saveImageToGallery, shareLocalFile } from '@/lib/download';
 import {
   ExamImageError,
   assertUsableImage,
@@ -42,7 +42,7 @@ const STATUS: Record<ExamResizeResult['status'], { label: string; variant: Badge
 /**
  * Exam photo/signature resizer (the app twin of /exam-photo-resize on the
  * web). Pick an exam or a custom size, pick or capture an image, slide the
- * crop, resize on-device, then share or save. Nothing is uploaded.
+ * crop, resize on-device, then save to the gallery or share. Nothing is uploaded.
  */
 export default function ExamResizeScreen() {
   const colors = useColors();
@@ -52,12 +52,13 @@ export default function ExamResizeScreen() {
   const spec = getExamSpec(slug);
   const available = useMemo(() => (spec ? EXAM_ASSETS.filter((k) => spec.assets[k]) : []), [spec]);
   const [picked, setAsset] = useState<ExamAsset>('photo');
-  // An exam that takes no photo (SSC) falls back to what it does take.
+  // An exam without the picked asset falls back to one it does take.
   const asset = available.includes(picked) ? picked : (available[0] ?? picked);
   const [custom, setCustom] = useState(CUSTOM_DEFAULT);
   const [file, setFile] = useState<PickedFile | null>(null);
   const [position, setPosition] = useState(0.5);
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<ExamResizeResult | null>(null);
 
 
@@ -97,6 +98,23 @@ export default function ExamResizeScreen() {
       toast.error(e instanceof ExamImageError ? e.message : 'Something went wrong while resizing. Try another image.');
     } finally {
       setBusy(false);
+    }
+  };
+
+  const save = async () => {
+    if (!result) return;
+    setSaving(true);
+    try {
+      await saveImageToGallery(result.uri);
+      toast.success('Saved to gallery');
+      trackActivity(
+        { eventType: LOCAL_EVENTS.examSaved, metadata: { exam: spec?.slug ?? CUSTOM, asset: spec ? asset : 'custom' } },
+        { signedIn: isAuthenticated }
+      );
+    } catch (e) {
+      toast.error(e instanceof GallerySaveError ? e.message : 'Could not save the image. Try Share instead.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -150,7 +168,9 @@ export default function ExamResizeScreen() {
           {assetSpec ? (
             <Text tone="muted">
               {spec.name} {asset}: {assetSpec.width} × {assetSpec.height} px · JPG · {assetSpec.minKB}–{assetSpec.maxKB} KB
-              {assetSpec.defaultSize ? ' (the notice fixes no pixel size; this is a safe default — use Custom size to change it)' : ''}
+              {assetSpec.defaultSize
+                ? ` (${assetSpec.defaultNote ?? 'the notice fixes no pixel size'}; this is a safe default — use Custom size to change it)`
+                : ''}
             </Text>
           ) : null}
           {EXAM_ASSETS.map((k) =>
@@ -243,7 +263,19 @@ export default function ExamResizeScreen() {
               Even at the lowest quality this image is above {target.maxKB} KB. Use a plainer background or a tighter crop and try again.
             </Text>
           ) : (
-            <Button title="Share or save" icon={<Share2 size={18} color={colors.primaryForeground} />} onPress={() => void share()} />
+            <View className="flex-row gap-3">
+              <View className="flex-1">
+                <Button
+                  title="Save to gallery"
+                  loading={saving}
+                  icon={<Download size={18} color={colors.primaryForeground} />}
+                  onPress={() => void save()}
+                />
+              </View>
+              <View className="flex-1">
+                <Button title="Share" variant="outline" icon={<Share2 size={18} color={colors.foreground} />} onPress={() => void share()} />
+              </View>
+            </View>
           )}
         </View>
       ) : null}
