@@ -180,8 +180,10 @@ export const normalizeOptions = (toolId: ToolId, options: ToolOptions) => {
       return { userPassword: opts.password, ownerPassword, permissions };
     }
     case 'unlock-pdf': {
-      const password = (options as { password?: string }).password;
-      if (!password) throw new Error('Password is required.');
+      // Password is optional: an owner-only restricted PDF (opens freely,
+      // print/copy disabled) unlocks with none. The worker tries an empty
+      // decrypt and, if the file truly needs an open password, asks for it.
+      const password = (options as { password?: string }).password ?? '';
       return { password };
     }
     case 'rotate': {

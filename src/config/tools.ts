@@ -550,7 +550,7 @@ export const TOOLS: Record<ToolId, ToolDefinition> = {
   'unlock-pdf': {
     id: 'unlock-pdf',
     name: 'Unlock PDF',
-    description: 'Remove password protection from PDF documents',
+    description: 'Remove PDF passwords and print/copy restrictions',
     category: 'security',
     icon: 'unlock',
     acceptedFileTypes: ['.pdf', 'application/pdf'],

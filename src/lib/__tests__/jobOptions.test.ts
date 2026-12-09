@@ -176,6 +176,17 @@ describe('normalizeOptions: pdf-to-ppt', () => {
   });
 });
 
+describe('normalizeOptions: unlock-pdf', () => {
+  it('passes a supplied password through', () => {
+    expect(norm('unlock-pdf', { password: 'open1234' })).toEqual({ password: 'open1234' });
+  });
+
+  it('builds with an empty password (owner-only restriction removal) instead of throwing', () => {
+    expect(norm('unlock-pdf', {})).toEqual({ password: '' });
+    expect(norm('unlock-pdf', { password: '' })).toEqual({ password: '' });
+  });
+});
+
 describe('normalizeOptions: add-page-numbers position (M2.3)', () => {
   it('sends the server anchor, mapping the long names older builds saved', () => {
     const pos = (position?: string) =>

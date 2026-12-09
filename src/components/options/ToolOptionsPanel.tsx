@@ -357,8 +357,16 @@ export const ToolOptionsPanel = ({ tool, value, onChange }: Props) => {
     case 'unlock':
       return (
         <View>
-          <Label>Document password</Label>
-          <Input value={(value.password as string) ?? ''} onChangeText={(t) => set({ password: t })} secureTextEntry />
+          <Label>PDF password (optional)</Label>
+          <Input
+            value={(value.password as string) ?? ''}
+            onChangeText={(t) => set({ password: t })}
+            placeholder="Leave blank to remove print/copy restrictions"
+            secureTextEntry
+          />
+          <Text className="mt-2 text-xs text-muted-foreground">
+            Leave blank to remove print/copy restrictions. Enter the password only if the PDF asks for one when opening.
+          </Text>
         </View>
       );
 
