@@ -17,7 +17,6 @@ export type AuthUser = {
   /** The plan's upload limits, sent with every user payload. Absent on an
    *  older server — callers fall back to the public /auth/plans list. */
   planLimits?: PlanLimits;
-  scope?: string[] | string;
   [key: string]: unknown;
 };
 
@@ -104,7 +103,6 @@ const normalizeUser = (data: AuthResponse): AuthUser | null => {
     role: raw.role as string | undefined,
     planName: raw.planName as string | undefined,
     planLimits: normalizePlanLimits(raw.planLimits),
-    scope: raw.scope as string[] | string | undefined,
   };
 };
 
